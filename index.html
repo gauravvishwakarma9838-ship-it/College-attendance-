@@ -359,7 +359,16 @@
           state.attendance = seed.attendance;
         }
 
-        // Default tab based on role
+        // Default tab based on role; clear any stale >1 min legacy lockout
+        try {
+          const rawRl = localStorage.getItem(STORAGE_KEYS.loginRateLimit);
+          if (rawRl) {
+            const parsedRl = JSON.parse(rawRl);
+            if (parsedRl && parsedRl.lockedUntil && (parsedRl.lockedUntil - Date.now() > LOGIN_LOCKOUT_MS)) {
+              localStorage.removeItem(STORAGE_KEYS.loginRateLimit);
+            }
+          }
+        } catch (_) { }
         sanitizeStateRecords();
         if (state.session) {
           state.activeTab = state.session.role === 'student' ? 'student_dashboard' : 'dashboard';
@@ -1841,12 +1850,12 @@ function doPost(e) {
       return jsonResp({ ok: true, mailSent: true });
     }
 
-    // 4. Verify Admin OTP with max 5 attempts + 15 min lockout
+    // 4. Verify Admin OTP with max 5 attempts + 1 min lockout
     if (payload.action === 'verifyAdminOtpAndReset') {
       var now2 = Date.now();
       var lockUntil = Number(props.getProperty('ADMIN_OTP_LOCK_UNTIL') || '0');
       if (now2 < lockUntil) {
-        return jsonResp({ ok: false, error: 'Too many invalid OTP attempts. Try again in 15 minutes.' });
+        return jsonResp({ ok: false, error: 'Too many invalid OTP attempts. Try again in 1 minute.' });
       }
 
       var vEmail = String(payload.email || '').trim().toLowerCase();
@@ -1865,8 +1874,8 @@ function doPost(e) {
         props.setProperty('ADMIN_OTP_ATTEMPTS', String(attempts));
         if (attempts >= 5) {
           props.deleteProperty('ADMIN_OTP_HASH');
-          props.setProperty('ADMIN_OTP_LOCK_UNTIL', String(now2 + 15 * 60 * 1000));
-          return jsonResp({ ok: false, error: 'Too many invalid OTP attempts. Locked for 15 minutes.' });
+          props.setProperty('ADMIN_OTP_LOCK_UNTIL', String(now2 + 60 * 1000));
+          return jsonResp({ ok: false, error: 'Too many invalid OTP attempts. Locked for 1 minute.' });
         }
         return jsonResp({ ok: false, error: 'Invalid verification code (' + (5 - attempts) + ' attempts left).' });
       }
