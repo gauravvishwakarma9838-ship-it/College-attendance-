@@ -936,6 +936,13 @@
           saveCollection('settings');
           return false;
         }
+        if (!state.session?.token) {
+          state.settings.lastSyncStatus = 'Local Mode (Deploy latest Code.gs & sign in once for Sheet sync)';
+          saveCollection('settings');
+          updateSyncBadgeUI();
+          if (!silent) showToast('Saved locally. Deploy latest Code.gs once and Sign Out -> Sign In once to activate Cloud Sync.', 'warning');
+          return false;
+        }
 
         const runPush = async () => {
           state.syncing = true;
@@ -1107,8 +1114,10 @@
         if (!el) return;
         if (state.syncing) {
           el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-stone-200 text-slate-700"><span class="w-2 h-2 rounded-full bg-slate-600 animate-pulse"></span>Syncing...</span>`;
-        } else if (isAppsScriptConfigured()) {
+        } else if (isAppsScriptConfigured() && state.session?.token) {
           el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-stone-100 border border-stone-300 text-slate-700" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-slate-800"></span>Sheet Sync On</span>`;
+        } else if (isAppsScriptConfigured()) {
+          el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-amber-600"></span>Local Only (Deploy Code.gs)</span>`;
         } else {
           el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-stone-100 border border-stone-200 text-slate-500">Local Mode</span>`;
         }
@@ -1697,15 +1706,57 @@ function jsonResp(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function saveSessionToken(token, sessionObj) {
+  if (!token || !sessionObj) return;
+  var exp = Date.now() + 7 * 24 * 60 * 60 * 1000;
+  var record = { s: sessionObj, exp: exp };
+  try {
+    CacheService.getScriptCache().put('sess_' + String(token), JSON.stringify(sessionObj), 21600);
+  } catch (_) { }
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var map = JSON.parse(props.getProperty('SESS_STORE_V1') || '{}');
+    var now = Date.now();
+    Object.keys(map).forEach(function(k) {
+      if (!map[k] || map[k].exp < now) delete map[k];
+    });
+    var keys = Object.keys(map);
+    if (keys.length >= 12) delete map[keys[0]];
+    map[String(token)] = record;
+    props.setProperty('SESS_STORE_V1', JSON.stringify(map));
+  } catch (_) { }
+}
+
+function removeSessionToken(token) {
+  if (!token) return;
+  try { CacheService.getScriptCache().remove('sess_' + String(token)); } catch (_) { }
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var map = JSON.parse(props.getProperty('SESS_STORE_V1') || '{}');
+    if (map[String(token)]) {
+      delete map[String(token)];
+      props.setProperty('SESS_STORE_V1', JSON.stringify(map));
+    }
+  } catch (_) { }
+}
+
 function getSessionByToken(token) {
   if (!token) return null;
-  var raw = CacheService.getScriptCache().get('sess_' + String(token));
-  if (!raw) return null;
+  var t = String(token);
   try {
-    return JSON.parse(raw);
-  } catch (_) {
-    return null;
-  }
+    var raw = CacheService.getScriptCache().get('sess_' + t);
+    if (raw) return JSON.parse(raw);
+  } catch (_) { }
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var map = JSON.parse(props.getProperty('SESS_STORE_V1') || '{}');
+    var entry = map[t];
+    if (entry && entry.s && entry.exp > Date.now()) {
+      try { CacheService.getScriptCache().put('sess_' + t, JSON.stringify(entry.s), 21600); } catch (_) { }
+      return entry.s;
+    }
+  } catch (_) { }
+  return null;
 }
 
 function getOrCreateSheet(ss, name, headers) {
@@ -1812,13 +1863,13 @@ function doPost(e) {
 
       cache.remove(rlKey);
       var token = Utilities.getUuid() + '-' + Utilities.getUuid();
-      cache.put('sess_' + token, JSON.stringify(session), 21600);
+      saveSessionToken(token, session);
       return jsonResp({ ok: true, token: token, user: session, session: session });
     }
 
     // 2. Logout
     if (payload.action === 'logout') {
-      if (payload.token) cache.remove('sess_' + String(payload.token));
+      if (payload.token) removeSessionToken(payload.token);
       return jsonResp({ ok: true });
     }
 
