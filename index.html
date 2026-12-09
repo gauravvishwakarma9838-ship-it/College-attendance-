@@ -117,7 +117,7 @@
 
       const LOCKED_ADMIN = {
         email: 'itlab7561@gmail.com',
-        passwordHash: 'b3a5ccf03d8d0d859b4b8390ae0282203c89c928286f9d15a88172b37be74096',
+        passwordHash: 'c79dc8070ca52b543cab96ee2a113442ba624c1b776da310f2dd07587349627b',
         name: 'College Administrator',
         role: 'admin',
         department: 'Administration'
@@ -140,7 +140,7 @@
         attendance: 'edupulse_attendance_v1',
         settings: 'edupulse_settings_v1',
         session: 'edupulse_session_v1',
-        adminPassword: 'edupulse_admin_pw_hash_v1',
+        adminPassword: 'edupulse_admin_pw_hash_v2',
         loginRateLimit: 'edupulse_login_rl_v1',
         auditLogs: 'edupulse_audit_v1'
       };
@@ -377,11 +377,8 @@
 
       function sanitizeStateRecords() {
         try {
-          const legacyAdminPw = localStorage.getItem('edupulse_admin_pw_v1');
-          if (legacyAdminPw && !localStorage.getItem(STORAGE_KEYS.adminPassword)) {
-            localStorage.setItem(STORAGE_KEYS.adminPassword, sha256Hex(legacyAdminPw));
-          }
-          if (legacyAdminPw) localStorage.removeItem('edupulse_admin_pw_v1');
+          localStorage.removeItem('edupulse_admin_pw_v1');
+          localStorage.removeItem('edupulse_admin_pw_hash_v1');
         } catch (_) { }
 
         state.students = (Array.isArray(state.students) ? state.students : [])
@@ -1669,7 +1666,7 @@
  */
 
 var ADMIN_EMAIL = 'itlab7561@gmail.com';
-var DEFAULT_ADMIN_PW_HASH = 'b3a5ccf03d8d0d859b4b8390ae0282203c89c928286f9d15a88172b37be74096';
+var DEFAULT_ADMIN_PW_HASH = 'c79dc8070ca52b543cab96ee2a113442ba624c1b776da310f2dd07587349627b';
 var FACULTY_EMAIL = 'faculty@edupulse.edu';
 var DEFAULT_FACULTY_PW_HASH = 'f6337c70b8b3079ddc5b9f550796a52ead7ff101368aee983b6abaa7a37c34a3';
 
@@ -1769,12 +1766,12 @@ function doPost(e) {
       var pwHash = sha256HexServer(pw);
 
       if (role === 'admin') {
-        var legacyPlainAdminPw = props.getProperty('ADMIN_PASSWORD');
-        if (!props.getProperty('ADMIN_PASSWORD_HASH') && legacyPlainAdminPw) {
-          props.setProperty('ADMIN_PASSWORD_HASH', sha256HexServer(legacyPlainAdminPw));
-          props.deleteProperty('ADMIN_PASSWORD');
-        }
         var activeAdminHash = props.getProperty('ADMIN_PASSWORD_HASH') || DEFAULT_ADMIN_PW_HASH;
+        if (activeAdminHash === 'b3a5ccf03d8d0d859b4b8390ae0282203c89c928286f9d15a88172b37be74096') {
+          activeAdminHash = DEFAULT_ADMIN_PW_HASH;
+          props.deleteProperty('ADMIN_PASSWORD_HASH');
+        }
+        props.deleteProperty('ADMIN_PASSWORD');
         if (iden === ADMIN_EMAIL && pwHash === activeAdminHash) {
           session = { role: 'admin', userId: 'ADMIN-01', name: 'College Administrator', email: ADMIN_EMAIL, department: 'Administration' };
         }
@@ -2399,7 +2396,10 @@ function doGet(e) {
                   return;
                 }
                 const isUnknownAction = data && data.ok === false && /unknown action/i.test(String(data.error || ''));
-                if ((data && data.syncedAt && !data.token) || isUnknownAction) {
+                const adminLocalConfiguredMatch = role === 'admin'
+                  && identifier.toLowerCase() === LOCKED_ADMIN.email.toLowerCase()
+                  && sha256Hex(password) === getActiveAdminPasswordHash();
+                if ((data && data.syncedAt && !data.token) || isUnknownAction || adminLocalConfiguredMatch) {
                   legacyAppsScriptDetected = true;
                 } else if (data && data.ok === false && !data.offlineMock) {
                   recordFailedLoginAttempt();
