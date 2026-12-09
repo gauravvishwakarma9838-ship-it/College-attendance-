@@ -3480,6 +3480,10 @@ function doGet(e) {
       }
 
       function resetDemoData() {
+        if (state.session?.role !== 'admin') {
+          showToast('Only College Administrator can reset demo data.', 'error');
+          return;
+        }
         openConfirmModal({
           title: 'Reset Demo Data',
           message: 'Restore the default BSc IT students (First, Second, Third Year), timetable lectures, and attendance records? Any custom entries in LocalStorage will be overwritten.',
@@ -3599,8 +3603,7 @@ function doGet(e) {
             { id: 'defaulters', label: 'Weekly & Subject Defaulters', icon: 'alert-octagon' },
             { id: 'take_attendance', label: 'Take Attendance', icon: 'clipboard-check' },
             { id: 'attendance_logs', label: 'Attendance Records', icon: 'file-spreadsheet' },
-            { id: 'timetable', label: 'Lecture Timetable', icon: 'calendar-clock' },
-            { id: 'sheets_sync', label: 'Google Sheets & CSV', icon: 'sheet' }
+            { id: 'timetable', label: 'Lecture Timetable', icon: 'calendar-clock' }
           ];
         }
         return [
@@ -4794,7 +4797,7 @@ function doGet(e) {
         else if (state.activeTab === 'take_attendance' && role === 'faculty') mainHtml = renderTakeAttendanceTab();
         else if (state.activeTab === 'attendance_logs') mainHtml = renderAttendanceLogsTab();
         else if (state.activeTab === 'timetable') mainHtml = renderTimetableTab(false);
-        else if (state.activeTab === 'sheets_sync') mainHtml = renderGoogleSheetsSyncTab();
+        else if (state.activeTab === 'sheets_sync' && role === 'admin') mainHtml = renderGoogleSheetsSyncTab();
         else if (state.activeTab === 'student_dashboard') mainHtml = renderStudentDashboard();
         else if (state.activeTab === 'student_timetable') mainHtml = renderTimetableTab(true);
         else if (state.activeTab === 'student_history') mainHtml = renderStudentHistoryTab();
@@ -5055,6 +5058,10 @@ function doGet(e) {
       window.resetDemoData = resetDemoData;
 
       window.saveSyncSettings = async () => {
+        if (state.session?.role !== 'admin') {
+          showToast('Only College Administrator can modify sync settings.', 'error');
+          return;
+        }
         const scriptUrl = document.getElementById('cfg-apps-script-url')?.value.trim() || DEFAULT_APPS_SCRIPT_URL;
         const sheetUrl = document.getElementById('cfg-sheet-url')?.value.trim() || '';
         state.settings.appsScriptUrl = scriptUrl;
