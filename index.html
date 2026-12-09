@@ -1708,33 +1708,42 @@ function jsonResp(obj) {
 
 function saveSessionToken(token, sessionObj) {
   if (!token || !sessionObj) return;
-  var exp = Date.now() + 7 * 24 * 60 * 60 * 1000;
-  var record = { s: sessionObj, exp: exp };
+  var t = String(token);
   try {
-    CacheService.getScriptCache().put('sess_' + String(token), JSON.stringify(sessionObj), 21600);
+    CacheService.getScriptCache().put('sess_' + t, JSON.stringify(sessionObj), 21600);
   } catch (_) { }
   try {
     var props = PropertiesService.getScriptProperties();
+    if (sessionObj.role === 'admin' || sessionObj.role === 'faculty') {
+      var staffMap = JSON.parse(props.getProperty('SESS_STAFF_V1') || '{}');
+      var sKeys = Object.keys(staffMap);
+      if (sKeys.length >= 10) delete staffMap[sKeys[0]];
+      staffMap[t] = sessionObj;
+      props.setProperty('SESS_STAFF_V1', JSON.stringify(staffMap));
+      return;
+    }
     var map = JSON.parse(props.getProperty('SESS_STORE_V1') || '{}');
-    var now = Date.now();
-    Object.keys(map).forEach(function(k) {
-      if (!map[k] || map[k].exp < now) delete map[k];
-    });
     var keys = Object.keys(map);
-    if (keys.length >= 12) delete map[keys[0]];
-    map[String(token)] = record;
+    if (keys.length >= 20) delete map[keys[0]];
+    map[t] = sessionObj;
     props.setProperty('SESS_STORE_V1', JSON.stringify(map));
   } catch (_) { }
 }
 
 function removeSessionToken(token) {
   if (!token) return;
-  try { CacheService.getScriptCache().remove('sess_' + String(token)); } catch (_) { }
+  var t = String(token);
+  try { CacheService.getScriptCache().remove('sess_' + t); } catch (_) { }
   try {
     var props = PropertiesService.getScriptProperties();
+    var staffMap = JSON.parse(props.getProperty('SESS_STAFF_V1') || '{}');
+    if (staffMap[t]) {
+      delete staffMap[t];
+      props.setProperty('SESS_STAFF_V1', JSON.stringify(staffMap));
+    }
     var map = JSON.parse(props.getProperty('SESS_STORE_V1') || '{}');
-    if (map[String(token)]) {
-      delete map[String(token)];
+    if (map[t]) {
+      delete map[t];
       props.setProperty('SESS_STORE_V1', JSON.stringify(map));
     }
   } catch (_) { }
@@ -1749,11 +1758,17 @@ function getSessionByToken(token) {
   } catch (_) { }
   try {
     var props = PropertiesService.getScriptProperties();
+    var staffMap = JSON.parse(props.getProperty('SESS_STAFF_V1') || '{}');
+    if (staffMap[t] && staffMap[t].role) {
+      try { CacheService.getScriptCache().put('sess_' + t, JSON.stringify(staffMap[t]), 21600); } catch (_) { }
+      return staffMap[t];
+    }
     var map = JSON.parse(props.getProperty('SESS_STORE_V1') || '{}');
     var entry = map[t];
-    if (entry && entry.s && entry.exp > Date.now()) {
-      try { CacheService.getScriptCache().put('sess_' + t, JSON.stringify(entry.s), 21600); } catch (_) { }
-      return entry.s;
+    var sess = entry && entry.s ? entry.s : entry;
+    if (sess && sess.role) {
+      try { CacheService.getScriptCache().put('sess_' + t, JSON.stringify(sess), 21600); } catch (_) { }
+      return sess;
     }
   } catch (_) { }
   return null;
