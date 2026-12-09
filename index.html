@@ -1234,8 +1234,13 @@
           try {
             const data = new Uint8Array(evt.target.result);
             const workbook = XLSX.read(data, { type: 'array' });
-            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+            let rows = [];
+            if (targetType === 'students') {
+              rows = extractTabularFromWorkbook(workbook).rows;
+            } else {
+              const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+              rows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+            }
 
             if (!rows.length) {
               showToast('The uploaded file has no data rows.', 'warning');
@@ -1250,7 +1255,7 @@
               importAttendanceFromRows(rows);
             }
           } catch (err) {
-            showToast(`Failed to parse file: ${err.message}`, 'error');
+            showToast('Failed to parse file. Check that it is a valid Excel or CSV spreadsheet.', 'error');
           }
         };
         reader.readAsArrayBuffer(file);
@@ -1268,24 +1273,186 @@
       function normalizeYear(raw, fallbackYear = 'First Year') {
         const s = String(raw || '').trim().toLowerCase();
         if (!s) return fallbackYear;
-        if (s.includes('third') || s.startsWith('ty') || s === '3' || s.startsWith('3rd')) return 'Third Year';
-        if (s.includes('second') || s.startsWith('sy') || s === '2' || s.startsWith('2nd')) return 'Second Year';
-        if (s.includes('first') || s.startsWith('fy') || s === '1' || s.startsWith('1st')) return 'First Year';
+        if (s.includes('third') || s.startsWith('ty') || s === '3' || s.startsWith('3rd') || s.includes('iii')) return 'Third Year';
+        if (s.includes('second') || s.startsWith('sy') || s === '2' || s.startsWith('2nd') || s.includes('ii')) return 'Second Year';
+        if (s.includes('first') || s.startsWith('fy') || s === '1' || s.startsWith('1st') || s.includes('i')) return 'First Year';
         return fallbackYear;
       }
 
-      function parseStudentImportRows(rows, defaults = {}) {
+      function normalizeDepartment(raw, fallbackDept = 'BSc IT') {
+        const clean = String(raw || '').trim();
+        if (!clean) return fallbackDept;
+        const compact = clean.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (compact === 'bscit' || compact === 'it' || compact === 'bscinformationtechnology') return 'BSc IT';
+        if (compact === 'bsccs' || compact === 'cs' || compact === 'bsccomputerscience') return 'BSc CS';
+        if (compact === 'bca') return 'BCA';
+        if (compact === 'bcom') return 'BCom';
+        const exact = DEPARTMENTS.find(d => d.toLowerCase().replace(/[^a-z0-9]/g, '') === compact);
+        return exact || clean;
+      }
+
+      // Smart Excel/CSV sheet parser: skips title/banner rows & auto-detects the header row across sheets
+      function extractTabularFromWorkbook(wb) {
+        const sheetNames = wb && Array.isArray(wb.SheetNames) ? wb.SheetNames : [];
+        const isRollHeader = (h) => /^(roll|r\.?\s*no|roll\s*no|roll\s*number|prn|seat|gr\s*no|reg|enrollment|enrol|uid|student\s*id|id)/i.test(h);
+        const isNameHeader = (h) => /(student\s*name|full\s*name|candidate|name\s*of\s*student|^name$|^student$)/i.test(h);
+
+        let bestResult = { headers: [], rows: [] };
+        let bestScore = -1;
+
+        for (const sName of sheetNames) {
+          const sheet = wb.Sheets[sName];
+          if (!sheet) continue;
+          const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+          if (!Array.isArray(matrix) || !matrix.length) continue;
+
+          let headerIdx = -1;
+          let maxRowScore = 0;
+          const scanLimit = Math.min(matrix.length, 15);
+          for (let r = 0; r < scanLimit; r++) {
+            const cells = (matrix[r] || []).map(c => String(c || '').trim()).filter(Boolean);
+            if (cells.length < 2) continue;
+            let score = 0;
+            cells.forEach(c => {
+              if (isRollHeader(c)) score += 3;
+              if (isNameHeader(c)) score += 3;
+              if (/mail|pass|dept|department|year|class|div|section/i.test(c)) score += 1;
+            });
+            if (score > maxRowScore) {
+              maxRowScore = score;
+              headerIdx = r;
+            }
+          }
+
+          if (headerIdx === -1) {
+            // Fallback: first non-empty row with >= 2 cells
+            headerIdx = matrix.findIndex(row => Array.isArray(row) && row.filter(c => String(c || '').trim() !== '').length >= 2);
+            if (headerIdx === -1) headerIdx = 0;
+          }
+
+          const rawHeaderRow = matrix[headerIdx] || [];
+          const headers = [];
+          const seenH = new Map();
+          rawHeaderRow.forEach((cell, idx) => {
+            let h = String(cell || '').trim() || `Column_${idx + 1}`;
+            const count = seenH.get(h) || 0;
+            seenH.set(h, count + 1);
+            if (count > 0) h = `${h}_${count + 1}`;
+            headers.push(h);
+          });
+
+          const rows = [];
+          for (let r = headerIdx + 1; r < matrix.length; r++) {
+            const rowArr = matrix[r] || [];
+            const hasVal = rowArr.some(c => String(c || '').trim() !== '');
+            if (!hasVal) continue;
+            const obj = {};
+            headers.forEach((h, idx) => {
+              obj[h] = rowArr[idx] !== undefined && rowArr[idx] !== null ? String(rowArr[idx]).trim() : '';
+            });
+            rows.push(obj);
+          }
+
+          const sheetScore = maxRowScore * 1000 + rows.length;
+          if (rows.length > 0 && sheetScore > bestScore) {
+            bestScore = sheetScore;
+            bestResult = { headers, rows };
+          }
+        }
+
+        return bestResult;
+      }
+
+      function guessStudentColumnMapping(headers) {
+        const hList = Array.isArray(headers) ? headers : [];
+        const findMatch = (patterns) => {
+          for (const pat of patterns) {
+            const hit = hList.find(h => pat.test(String(h || '').trim()));
+            if (hit) return hit;
+          }
+          return '';
+        };
+        const rollCol = findMatch([
+          /^roll\s*\.?\s*no\.?$/i,
+          /^roll[_\s-]*number$/i,
+          /^roll$/i,
+          /roll/i,
+          /^prn$/i,
+          /prn/i,
+          /seat/i,
+          /enroll|enrol/i,
+          /gr\s*no|reg/i,
+          /^uid$/i,
+          /^student\s*id$/i
+        ]);
+        const nameCol = findMatch([
+          /^(student|full|candidate|learner)\s*name$/i,
+          /^name\s*of\s*(the\s*)?student$/i,
+          /^name$/i,
+          /name/i,
+          /^student$/i
+        ]);
+        return { rollCol, nameCol };
+      }
+
+      function parseDelimitedTextRows(text) {
+        const lines = String(text || '').split(/\r?\n/).map(l => l.trimEnd()).filter(Boolean);
+        if (lines.length < 2) return { headers: [], rows: [] };
+        const delim = lines[0].includes('\t') ? '\t' : ',';
+        const splitLine = (line) => {
+          if (delim === '\t') return line.split('\t').map(s => s.trim());
+          const out = [];
+          let cur = '', inQ = false;
+          for (let i = 0; i < line.length; i++) {
+            const ch = line[i];
+            if (ch === '"') {
+              if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+              else inQ = !inQ;
+            } else if (ch === ',' && !inQ) {
+              out.push(cur.trim()); cur = '';
+            } else cur += ch;
+          }
+          out.push(cur.trim());
+          return out;
+        };
+        const headers = splitLine(lines[0]).map((h, i) => h || `Column_${i + 1}`);
+        const rows = [];
+        for (let i = 1; i < lines.length; i++) {
+          const vals = splitLine(lines[i]);
+          if (!vals.some(Boolean)) continue;
+          const obj = {};
+          headers.forEach((h, idx) => { obj[h] = vals[idx] || ''; });
+          rows.push(obj);
+        }
+        return { headers, rows };
+      }
+
+      function parseStudentImportRows(rows, defaults = {}, colMap = {}) {
         const defaultDept = defaults.department || 'BSc IT';
         const defaultYear = defaults.year || 'First Year';
         const defaultDiv = defaults.division || 'A';
         const parsed = [];
         const seenRolls = new Set();
+        let autoCounter = 1;
 
         rows.forEach(r => {
-          const rollNo = normKey(r, ['Roll No', 'RollNo', 'roll_no', 'Roll', 'Roll Number', 'Roll_No', 'RollNo.']);
-          const name = normKey(r, ['Name', 'Student Name', 'Full Name', 'Student_Name']);
+          let rollNo = colMap.rollCol === '__AUTO__'
+            ? ''
+            : (colMap.rollCol ? String(r[colMap.rollCol] || '').trim() : normKey(r, ['Roll No', 'RollNo', 'roll_no', 'Roll', 'Roll Number', 'Roll_No', 'RollNo.', 'PRN', 'Seat No', 'Enrollment No', 'Reg No', 'Student ID']));
+          const name = colMap.nameCol
+            ? String(r[colMap.nameCol] || '').trim()
+            : normKey(r, ['Name', 'Student Name', 'Full Name', 'Student_Name', 'Name of Student', 'Candidate Name', 'Student']);
           const email = normKey(r, ['Email', 'Email ID', 'Email Address', 'E-mail', 'Mail']);
-          if (!rollNo || !name) return;
+          if (!name) return;
+
+          if (!rollNo && colMap.rollCol === '__AUTO__') {
+            const prefix = defaultDept.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 4) || 'STU';
+            const yrNum = defaultYear.startsWith('Third') ? '3' : (defaultYear.startsWith('Second') ? '2' : '1');
+            do {
+              rollNo = `${prefix}${yrNum}${String(autoCounter++).padStart(2, '0')}`;
+            } while (seenRolls.has(rollNo.toLowerCase()) || state.students.some(s => s.rollNo.toLowerCase() === rollNo.toLowerCase()));
+          }
+          if (!rollNo) return;
 
           const rollKey = rollNo.toLowerCase();
           if (seenRolls.has(rollKey)) return;
@@ -1296,11 +1463,11 @@
             (email && s.email.toLowerCase() === email.toLowerCase())
           );
 
-          const rawYear = normKey(r, ['Year', 'Academic Year', 'Class']);
-          const rawDept = normKey(r, ['Department', 'Dept']);
-          const rawDiv = normKey(r, ['Division', 'Div', 'Section']);
+          const rawYear = normKey(r, ['Year', 'Academic Year', 'Class', 'Std']);
+          const rawDept = normKey(r, ['Department', 'Dept', 'Course', 'Stream']);
+          const rawDiv = normKey(r, ['Division', 'Div', 'Section', 'Batch']);
 
-          const rawPw = normKey(r, ['Password', 'Pass']);
+          const rawPw = normKey(r, ['Password', 'Pass', 'Pwd']);
           const fallbackPw = existing ? '' : `Student@${rollNo}`;
           const effectivePw = rawPw || fallbackPw;
           const passwordHash = effectivePw ? sha256Hex(effectivePw) : (existing ? existing.passwordHash : sha256Hex(`Student@${rollNo}`));
@@ -1309,10 +1476,10 @@
             id: normKey(r, ['ID', 'Student ID']) || (existing ? existing.id : generateId('STU')),
             rollNo,
             name,
-            email: email || (existing ? existing.email : `${rollNo.toLowerCase()}@edupulse.edu`),
+            email: email || (existing ? existing.email : `${rollNo.replace(/[^A-Za-z0-9._-]/g, '').toLowerCase()}@edupulse.edu`),
             password: '••••••••',
             passwordHash,
-            department: rawDept || (existing ? existing.department : defaultDept),
+            department: rawDept ? normalizeDepartment(rawDept, defaultDept) : (existing ? existing.department : defaultDept),
             year: rawYear ? normalizeYear(rawYear, defaultYear) : (existing ? existing.year : defaultYear),
             division: rawDiv || (existing ? existing.division : defaultDiv)
           };
@@ -1344,18 +1511,30 @@
         }
 
         logAuditEvent('STUDENT_BULK_IMPORT', 'BULK', `Imported ${added} added, ${updated} updated students.`);
+        // Reset filters cleanly so newly imported students are immediately visible
+        state.filters.studentSearch = '';
+        state.filters.studentYear = 'All';
+        if (parsedRows.length > 0 && parsedRows[0].student?.department) {
+          state.filters.studentDept = parsedRows[0].student.department;
+        }
         saveCollection('students');
         state.settings.pendingSync = true;
         saveCollection('settings');
         render();
 
+        let syncedOk = false;
         if (pushExplicit && isAppsScriptConfigured()) {
-          await pushToAppsScript(false);
+          syncedOk = await pushToAppsScript(true);
         } else {
           pushToAppsScript(true);
         }
 
-        showToast(`Imported ${added + updated} students (${added} added, ${updated} updated).`, 'success');
+        showToast(
+          isAppsScriptConfigured() && pushExplicit && !syncedOk
+            ? `Saved ${added + updated} students locally (${added} added, ${updated} updated). Re-sign in & re-deploy Code.gs to sync to Google Sheet.`
+            : `Imported ${added + updated} students (${added} added, ${updated} updated) & synced!`,
+          'success'
+        );
         return true;
       }
 
@@ -2450,18 +2629,19 @@ function doGet(e) {
       // =========================================================================
       function openBulkStudentImportModal() {
         let rawRows = [];
+        let detectedHeaders = [];
         let previewParsed = [];
 
         openModal({
           title: 'Bulk Import Students from Excel / CSV',
-          subtitle: 'Upload an Excel (.xlsx / .xls) or CSV sheet to add 40+ students at once and sync to Google Sheets',
+          subtitle: 'Upload any Excel (.xlsx / .xls) / CSV sheet OR paste rows directly from Excel — auto-detects columns',
           maxWidth: 'max-w-3xl',
           bodyHtml: `
             <div class="space-y-4">
               <div class="p-3.5 rounded-lg bg-stone-50 border border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="text-xs text-slate-600 leading-relaxed">
-                  <strong>Required columns:</strong> <code>Roll No</code>, <code>Name</code>.<br/>
-                  <strong>Optional columns:</strong> <code>Email</code>, <code>Password</code>, <code>Department</code>, <code>Year</code>, <code>Division</code> (auto-filled if left blank).
+                  <strong>Supports any college Excel format:</strong> Auto-detects headers even if there are title rows above.<br/>
+                  Columns like <code>Roll No</code>/<code>PRN</code>/<code>Seat No</code> &amp; <code>Name</code> (plus optional <code>Email</code>, <code>Password</code>, <code>Year</code>, <code>Division</code>).
                 </div>
                 <button type="button" onclick="window.downloadStudentTemplateXLSX()"
                   class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white hover:bg-stone-100 text-slate-800 border border-stone-300 rounded-lg shrink-0">
@@ -2497,6 +2677,28 @@ function doGet(e) {
                 <input id="bsi-file-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" />
               </label>
 
+              <details class="rounded-lg border border-stone-200 bg-stone-50/70 p-3">
+                <summary class="text-xs font-semibold text-slate-700 cursor-pointer select-none">Or Paste Directly from Excel / Google Sheets (Optional)</summary>
+                <div class="mt-2.5 space-y-2">
+                  <textarea id="bsi-paste-input" rows="4" placeholder="Copy rows (including header row) from Excel and paste here..."
+                    class="w-full px-3 py-2 text-xs font-mono border border-stone-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-800"></textarea>
+                  <button type="button" id="bsi-parse-paste-btn" class="px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
+                    Load Pasted Rows
+                  </button>
+                </div>
+              </details>
+
+              <div id="bsi-colmap-wrap" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-lg bg-stone-50 border border-stone-200">
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-600 mb-1">Roll No Column (detected)</label>
+                  <select id="bsi-map-roll" class="w-full px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white"></select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-medium text-slate-600 mb-1">Student Name Column (detected)</label>
+                  <select id="bsi-map-name" class="w-full px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white"></select>
+                </div>
+              </div>
+
               <div id="bsi-preview-wrap" class="hidden space-y-2">
                 <div id="bsi-summary" class="text-xs font-medium text-slate-700"></div>
                 <div class="border border-stone-200 rounded-lg overflow-hidden max-h-60 overflow-y-auto">
@@ -2523,6 +2725,23 @@ function doGet(e) {
           `
         });
 
+        const populateColMapper = () => {
+          const mapWrap = document.getElementById('bsi-colmap-wrap');
+          const rollSel = document.getElementById('bsi-map-roll');
+          const nameSel = document.getElementById('bsi-map-name');
+          if (!detectedHeaders.length) {
+            mapWrap.classList.add('hidden');
+            return;
+          }
+          const guess = guessStudentColumnMapping(detectedHeaders);
+          const colOpts = detectedHeaders.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
+          rollSel.innerHTML = `${colOpts}<option value="__AUTO__">Auto-generate Roll No (1, 2, 3...)</option>`;
+          nameSel.innerHTML = `<option value="">-- Select Name Column --</option>${colOpts}`;
+          rollSel.value = guess.rollCol || '__AUTO__';
+          nameSel.value = guess.nameCol || (detectedHeaders[1] || detectedHeaders[0] || '');
+          mapWrap.classList.remove('hidden');
+        };
+
         const refreshPreview = () => {
           if (!rawRows.length) return;
           const defaults = {
@@ -2530,7 +2749,11 @@ function doGet(e) {
             year: document.getElementById('bsi-year').value,
             division: document.getElementById('bsi-div').value
           };
-          previewParsed = parseStudentImportRows(rawRows, defaults);
+          const colMap = {
+            rollCol: document.getElementById('bsi-map-roll')?.value || '',
+            nameCol: document.getElementById('bsi-map-name')?.value || ''
+          };
+          previewParsed = parseStudentImportRows(rawRows, defaults, colMap);
           const wrap = document.getElementById('bsi-preview-wrap');
           const tbody = document.getElementById('bsi-preview-body');
           const summary = document.getElementById('bsi-summary');
@@ -2539,7 +2762,7 @@ function doGet(e) {
           if (!previewParsed.length) {
             wrap.classList.add('hidden');
             commitBtn.disabled = true;
-            showToast('No valid rows found. Make sure your Excel has "Roll No" and "Name" columns.', 'warning');
+            showToast('Select the correct "Name" / "Roll No" column above to preview students.', 'warning');
             return;
           }
 
@@ -2569,12 +2792,15 @@ function doGet(e) {
         document.getElementById('bsi-dept').onchange = refreshPreview;
         document.getElementById('bsi-year').onchange = refreshPreview;
         document.getElementById('bsi-div').onchange = refreshPreview;
+        document.getElementById('bsi-map-roll').onchange = refreshPreview;
+        document.getElementById('bsi-map-name').onchange = refreshPreview;
 
         document.getElementById('bsi-file-input').onchange = (e) => {
           const file = e.target.files[0];
+          e.target.value = '';
           if (!validateSpreadsheetUpload(file)) return;
           if (typeof XLSX === 'undefined') {
-            showToast('SheetJS library not loaded yet. Check your internet connection.', 'error');
+            showToast('Excel parser offline. Use "Paste Directly from Excel" below instead!', 'warning');
             return;
           }
           document.getElementById('bsi-file-label').textContent = `Selected: ${file.name}`;
@@ -2583,14 +2809,33 @@ function doGet(e) {
             try {
               const data = new Uint8Array(evt.target.result);
               const wb = XLSX.read(data, { type: 'array' });
-              const sheet = wb.Sheets[wb.SheetNames[0]];
-              rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+              const extracted = extractTabularFromWorkbook(wb);
+              detectedHeaders = extracted.headers;
+              rawRows = extracted.rows;
+              if (!rawRows.length) {
+                showToast('No student rows detected in this spreadsheet.', 'warning');
+                return;
+              }
+              populateColMapper();
               refreshPreview();
             } catch (err) {
-              showToast(`Failed to read Excel file: ${err.message}`, 'error');
+              showToast('Could not read this Excel file. Try saving as .xlsx/.csv or paste rows directly.', 'error');
             }
           };
           reader.readAsArrayBuffer(file);
+        };
+
+        document.getElementById('bsi-parse-paste-btn').onclick = () => {
+          const txt = document.getElementById('bsi-paste-input').value;
+          const extracted = parseDelimitedTextRows(txt);
+          if (!extracted.rows.length) {
+            showToast('Paste at least 1 header row + 1 student row.', 'warning');
+            return;
+          }
+          detectedHeaders = extracted.headers;
+          rawRows = extracted.rows;
+          populateColMapper();
+          refreshPreview();
         };
 
         document.getElementById('bsi-commit-btn').onclick = async () => {
