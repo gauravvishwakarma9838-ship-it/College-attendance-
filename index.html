@@ -28,9 +28,15 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
   <!-- Lucide Icons, Chart.js & SheetJS (deferred + SRI verified) -->
-  <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js" integrity="sha384-ieG+IKD0d/ZPXyCBTMVAbqsQdns8QGJR/e26WMw7M4fkaI/rHcS/YIoi+ah9WGge" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" integrity="sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-  <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js"
+    integrity="sha384-ieG+IKD0d/ZPXyCBTMVAbqsQdns8QGJR/e26WMw7M4fkaI/rHcS/YIoi+ah9WGge" crossorigin="anonymous"
+    referrerpolicy="no-referrer"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"
+    integrity="sha384-NrKB+u6Ts6AtkIhwPixiKTzgSKNblyhlk0Sohlgar9UHUBzai/sgnNNWWd291xqt" crossorigin="anonymous"
+    referrerpolicy="no-referrer"></script>
+  <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"
+    integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"
+    referrerpolicy="no-referrer"></script>
 
   <style>
     body {
@@ -518,7 +524,7 @@
         words[words.length] = (asciiBitLength / maxWord) | 0;
         words[words.length] = asciiBitLength;
         const hCopy = hash.slice(0, 8);
-        for (let j = 0; j < words.length; ) {
+        for (let j = 0; j < words.length;) {
           const w = words.slice(j, j += 16);
           const oldHash = hCopy.slice(0);
           for (let i = 0; i < 64; i++) {
@@ -527,7 +533,7 @@
             const temp1 = hCopy[7] + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
               ((e & hCopy[5]) ^ ((~e) & hCopy[6])) + k[i] +
               (w[i] = (i < 16) ? w[i] : (w[i - 16] + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
-              w[i - 7] + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) | 0);
+                w[i - 7] + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) | 0);
             const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) + ((a & hCopy[1]) ^ (a & hCopy[2]) ^ (hCopy[1] & hCopy[2]));
             hCopy.unshift((temp1 + temp2) | 0);
             hCopy.pop();
@@ -2342,7 +2348,8 @@ function doGet(e) {
                   pullFromAppsScript(true).then(pulled => { if (pulled) render(); });
                   return;
                 }
-                if (data && data.syncedAt && !data.token) {
+                const isUnknownAction = data && data.ok === false && /unknown action/i.test(String(data.error || ''));
+                if ((data && data.syncedAt && !data.token) || isUnknownAction) {
                   legacyAppsScriptDetected = true;
                 } else if (data && data.ok === false && !data.offlineMock) {
                   recordFailedLoginAttempt();
@@ -4977,8 +4984,8 @@ function doGet(e) {
           bodyHtml: `
             <div class="space-y-3 text-xs text-slate-600 leading-relaxed">
               <p>${isLogged && state.session.role === 'student'
-                ? 'To permanently remove your college record from the institutional Google Sheet, submit a deletion request below or contact the College Administrator (' + esc(LOCKED_ADMIN.email) + '). You can also clear your local browser cache immediately.'
-                : 'You can clear all cached EduPulse data stored in this browser, or submit a data erasure audit entry to the institutional log.'}</p>
+              ? 'To permanently remove your college record from the institutional Google Sheet, submit a deletion request below or contact the College Administrator (' + esc(LOCKED_ADMIN.email) + '). You can also clear your local browser cache immediately.'
+              : 'You can clear all cached EduPulse data stored in this browser, or submit a data erasure audit entry to the institutional log.'}</p>
             </div>
           `,
           footerHtml: `
