@@ -1727,7 +1727,7 @@ function doPost(e) {
     var props = PropertiesService.getScriptProperties();
     var cache = CacheService.getScriptCache();
 
-    // 1. Server-side Login + Rate Limit (max 5 failed attempts per 15 min)
+    // 1. Server-side Login + Rate Limit (max 5 failed attempts per 1 min)
     if (payload.action === 'login') {
       var role = String(payload.role || '').trim();
       var iden = String(payload.identifier || '').trim().toLowerCase();
@@ -1737,7 +1737,7 @@ function doPost(e) {
       var rlKey = 'rl_login_' + sha256HexServer(role + ':' + iden);
       var rlCount = Number(cache.get(rlKey) || '0');
       if (rlCount >= 5) {
-        return jsonResp({ ok: false, error: 'Too many failed login attempts. Please wait 15 minutes.' });
+        return jsonResp({ ok: false, error: 'Too many failed login attempts. Please wait 1 minute.' });
       }
 
       var session = null;
@@ -1784,7 +1784,7 @@ function doPost(e) {
       }
 
       if (!session) {
-        cache.put(rlKey, String(rlCount + 1), 900);
+        cache.put(rlKey, String(rlCount + 1), 60);
         return jsonResp({ ok: false, error: 'Invalid credentials.' });
       }
 
@@ -2048,7 +2048,7 @@ function doGet(e) {
       // 7. AUTHENTICATION HANDLERS (Hashed Passwords + Rate Limiting + Tokens)
       // =========================================================================
       const MAX_LOGIN_ATTEMPTS = 5;
-      const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
+      const LOGIN_LOCKOUT_MS = 1 * 60 * 1000;
       let adminOtpCooldownUntil = 0;
 
       function getActiveAdminPasswordHash() {
@@ -2070,11 +2070,16 @@ function doGet(e) {
 
       function checkLoginRateLimit() {
         const rl = getLoginRateLimitState();
-        if (rl.lockedUntil && Date.now() < rl.lockedUntil) {
-          const minsLeft = Math.max(1, Math.ceil((rl.lockedUntil - Date.now()) / 60000));
-          return { blocked: true, minsLeft };
+        const now = Date.now();
+        if (rl.lockedUntil && now < rl.lockedUntil) {
+          if (rl.lockedUntil - now > LOGIN_LOCKOUT_MS) {
+            rl.lockedUntil = now + LOGIN_LOCKOUT_MS;
+            try { localStorage.setItem(STORAGE_KEYS.loginRateLimit, JSON.stringify(rl)); } catch (_) { }
+          }
+          const secsLeft = Math.max(1, Math.ceil((rl.lockedUntil - now) / 1000));
+          return { blocked: true, secsLeft };
         }
-        return { blocked: false, minsLeft: 0 };
+        return { blocked: false, secsLeft: 0 };
       }
 
       function recordFailedLoginAttempt() {
@@ -2302,7 +2307,7 @@ function doGet(e) {
 
         const rlStatus = checkLoginRateLimit();
         if (rlStatus.blocked) {
-          showToast(`Too many failed login attempts. Try again in ${rlStatus.minsLeft} minute(s).`, 'error');
+          showToast(`Too many failed login attempts. Try again in ${rlStatus.secsLeft} second(s).`, 'error');
           return;
         }
 
@@ -2408,7 +2413,7 @@ function doGet(e) {
             resetLoginBtn();
             showToast(
               rl.count >= MAX_LOGIN_ATTEMPTS
-                ? 'Too many failed attempts. Locked for 15 minutes.'
+                ? 'Too many failed attempts. Locked for 1 minute.'
                 : 'Invalid Administrator email or password.',
               'error'
             );
@@ -2442,7 +2447,7 @@ function doGet(e) {
             resetLoginBtn();
             showToast(
               rl.count >= MAX_LOGIN_ATTEMPTS
-                ? 'Too many failed attempts. Locked for 15 minutes.'
+                ? 'Too many failed attempts. Locked for 1 minute.'
                 : 'Invalid Faculty email or password.',
               'error'
             );
@@ -2479,7 +2484,7 @@ function doGet(e) {
             resetLoginBtn();
             showToast(
               rl.count >= MAX_LOGIN_ATTEMPTS
-                ? 'Too many failed attempts. Locked for 15 minutes.'
+                ? 'Too many failed attempts. Locked for 1 minute.'
                 : 'Invalid Roll No. / Email or Password. Contact Admin if needed.',
               'error'
             );
