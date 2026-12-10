@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://gauravvishwakarma9838-ship-it.github.io/College-attendance-/sitemap.xml

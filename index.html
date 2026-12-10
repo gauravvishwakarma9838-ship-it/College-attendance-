@@ -4,7 +4,45 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>EduPulse ERP — Smart College Attendance &amp; Defaulter Management</title>
+  <title>EduPulse College ERP — Smart Attendance &amp; Defaulter Management</title>
+  <meta name="description" content="EduPulse College ERP is a mobile-friendly smart attendance, weekly 75% defaulter tracking, and timetable management portal for college administrators, faculty, and students." />
+  <meta name="keywords" content="college attendance management, defaulter tracking, EduPulse ERP, student attendance portal, faculty timetable" />
+  <meta name="author" content="EduPulse College ERP" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://gauravvishwakarma9838-ship-it.github.io/College-attendance-/" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="apple-touch-icon" href="./favicon.svg" />
+
+  <!-- Open Graph / Social Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="EduPulse College ERP" />
+  <meta property="og:title" content="EduPulse College ERP — Smart Attendance &amp; Defaulter Management" />
+  <meta property="og:description" content="Track lecture attendance, monitor 75% defaulter thresholds, and view timetables in one secure college portal." />
+  <meta property="og:url" content="https://gauravvishwakarma9838-ship-it.github.io/College-attendance-/" />
+  <meta property="og:image" content="https://gauravvishwakarma9838-ship-it.github.io/College-attendance-/social-preview.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="EduPulse College ERP dashboard and portal preview" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="EduPulse College ERP — Smart Attendance &amp; Defaulter Management" />
+  <meta name="twitter:description" content="Track lecture attendance, monitor 75% defaulter thresholds, and view timetables in one secure college portal." />
+  <meta name="twitter:image" content="https://gauravvishwakarma9838-ship-it.github.io/College-attendance-/social-preview.png" />
+
+  <!-- Optional Google Analytics 4 Measurement ID (e.g., G-XXXXXXXXXX) -->
+  <meta name="ga-measurement-id" content="" />
+
+  <!-- Force HTTPS on live hosts -->
+  <script>
+    (function () {
+      var host = window.location.hostname;
+      var isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || window.location.protocol === 'file:';
+      if (!isLocal && window.location.protocol === 'http:') {
+        window.location.replace('https://' + window.location.host + window.location.pathname + window.location.search + window.location.hash);
+      }
+    })();
+  </script>
 
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -85,7 +123,7 @@
   </style>
 </head>
 
-<body class="bg-stone-100 text-slate-800 antialiased selection:bg-slate-800 selection:text-white">
+<body class="bg-stone-100 text-slate-800 antialiased selection:bg-slate-800 selection:text-white overflow-x-hidden">
 
   <!-- Root App Container -->
   <div id="app" class="min-h-screen flex flex-col">
@@ -93,10 +131,13 @@
       style="min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif;color:#334155;background:#f5f5f4;">
       <div style="text-align:center;padding:24px;">
         <div style="font-size:16px;font-weight:700;color:#0f172a;">EduPulse College ERP</div>
-        <div style="font-size:13px;color:#64748b;margin-top:6px;">Loading Smart Attendance Portal...</div>
+        <div style="font-size:13px;color:#475569;margin-top:6px;">Loading Smart Attendance Portal...</div>
       </div>
     </div>
   </div>
+
+  <!-- Cookie Consent Banner Container -->
+  <div id="cookie-consent-root"></div>
 
   <!-- Toast Container -->
   <div id="toast-container"
@@ -110,26 +151,10 @@
       'use strict';
 
       // =========================================================================
-      // 1. CONSTANTS & LOCKED CREDENTIALS
+      // 1. CONSTANTS & CONFIGURATION (No Hardcoded Credentials on Front End)
       // =========================================================================
       const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyq7z_QIZse4lDYV8_D-VyhxsVCrIpgyrN8ZyUsPV_aDuOlub0WKXA2Tcivs-AURiR09g/exec';
       const DEFAULT_GOOGLE_SHEET_URL = '';
-
-      const LOCKED_ADMIN = {
-        email: 'itlab7561@gmail.com',
-        passwordHash: 'c79dc8070ca52b543cab96ee2a113442ba624c1b776da310f2dd07587349627b',
-        name: 'College Administrator',
-        role: 'admin',
-        department: 'Administration'
-      };
-
-      const LOCKED_FACULTY = {
-        email: 'faculty@edupulse.edu',
-        passwordHash: 'f6337c70b8b3079ddc5b9f550796a52ead7ff101368aee983b6abaa7a37c34a3',
-        name: 'Faculty Member',
-        role: 'faculty',
-        department: 'BSc IT'
-      };
 
       const YEARS = ['First Year', 'Second Year', 'Third Year'];
       const DEPARTMENTS = ['BSc IT', 'BSc CS', 'BCA', 'BCom'];
@@ -140,33 +165,34 @@
         attendance: 'edupulse_attendance_v1',
         settings: 'edupulse_settings_v1',
         session: 'edupulse_session_v1',
-        adminPassword: 'edupulse_admin_pw_hash_v2',
         loginRateLimit: 'edupulse_login_rl_v1',
-        auditLogs: 'edupulse_audit_v1'
+        auditLogs: 'edupulse_audit_v1',
+        cookieConsent: 'edupulse_cookie_consent_v1',
+        analyticsStats: 'edupulse_analytics_v1'
       };
 
       // =========================================================================
-      // 2. SEED DATA (BSc IT across First, Second, Third Year — Hashed Only)
+      // 2. SEED DATA (BSc IT Demo Roster — No Hardcoded Password Hashes)
       // =========================================================================
       function createSeedData() {
         const students = [
           // First Year BSc IT
-          { id: 'STU-101', rollNo: 'BSIT101', name: 'Aarav Sharma', email: 'aarav.sharma@edupulse.edu', password: '••••••••', passwordHash: '0177c59d03b77dac3fccc1127a3411e630a09972768a4470f990dbc38de2010f', department: 'BSc IT', year: 'First Year', division: 'A' },
-          { id: 'STU-102', rollNo: 'BSIT102', name: 'Diya Patel', email: 'diya.patel@edupulse.edu', password: '••••••••', passwordHash: '6e55c30a2447b5d8d6f3a6b0ab54835e97a631410506f1bbc5cbea7e87d03504', department: 'BSc IT', year: 'First Year', division: 'A' },
-          { id: 'STU-103', rollNo: 'BSIT103', name: 'Rohan Verma', email: 'rohan.verma@edupulse.edu', password: '••••••••', passwordHash: '5b3642f90906d23c6119ad4088cb64382a62d5b5c4a2c44a8ef79c7f1d65fc29', department: 'BSc IT', year: 'First Year', division: 'B' },
-          { id: 'STU-104', rollNo: 'BSIT104', name: 'Sneha Nair', email: 'sneha.nair@edupulse.edu', password: '••••••••', passwordHash: 'fe5e97153ee82a215dfc2da4f8ce92a62ef3b47b130e7de51cbfca3461dc3d0f', department: 'BSc IT', year: 'First Year', division: 'B' },
+          { id: 'STU-101', rollNo: 'BSIT101', name: 'Aarav Sharma', email: 'aarav.sharma@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'First Year', division: 'A' },
+          { id: 'STU-102', rollNo: 'BSIT102', name: 'Diya Patel', email: 'diya.patel@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'First Year', division: 'A' },
+          { id: 'STU-103', rollNo: 'BSIT103', name: 'Rohan Verma', email: 'rohan.verma@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'First Year', division: 'B' },
+          { id: 'STU-104', rollNo: 'BSIT104', name: 'Sneha Nair', email: 'sneha.nair@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'First Year', division: 'B' },
 
           // Second Year BSc IT
-          { id: 'STU-201', rollNo: 'BSIT201', name: 'Kabir Mehta', email: 'kabir.mehta@edupulse.edu', password: '••••••••', passwordHash: 'dd09f4466a3e8e385f9748cf1dbd565c54d59a4dfb4e80c351af2dfbb8f30c22', department: 'BSc IT', year: 'Second Year', division: 'A' },
-          { id: 'STU-202', rollNo: 'BSIT202', name: 'Ananya Iyer', email: 'ananya.iyer@edupulse.edu', password: '••••••••', passwordHash: '309c541445b754934922519e03b308182a5b734d2ed0ffc204e9b1dcc35d63d8', department: 'BSc IT', year: 'Second Year', division: 'A' },
-          { id: 'STU-203', rollNo: 'BSIT203', name: 'Vikram Kulkarni', email: 'vikram.kulkarni@edupulse.edu', password: '••••••••', passwordHash: '99b72d56cebaa05baa131d65c3d3e292d2bcf42fee13146d5124923b82409986', department: 'BSc IT', year: 'Second Year', division: 'B' },
-          { id: 'STU-204', rollNo: 'BSIT204', name: 'Meera Joshi', email: 'meera.joshi@edupulse.edu', password: '••••••••', passwordHash: '24ee2dbc6fd6b52c0a5b7548f59b839aea3a417502841a3956f5fec41ffa8bce', department: 'BSc IT', year: 'Second Year', division: 'B' },
+          { id: 'STU-201', rollNo: 'BSIT201', name: 'Kabir Mehta', email: 'kabir.mehta@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'Second Year', division: 'A' },
+          { id: 'STU-202', rollNo: 'BSIT202', name: 'Ananya Iyer', email: 'ananya.iyer@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'Second Year', division: 'A' },
+          { id: 'STU-203', rollNo: 'BSIT203', name: 'Vikram Kulkarni', email: 'vikram.kulkarni@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'Second Year', division: 'B' },
+          { id: 'STU-204', rollNo: 'BSIT204', name: 'Meera Joshi', email: 'meera.joshi@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'Second Year', division: 'B' },
 
           // Third Year BSc IT
-          { id: 'STU-301', rollNo: 'BSIT301', name: 'Siddharth Rao', email: 'siddharth.rao@edupulse.edu', password: '••••••••', passwordHash: '20c4b6876b5b0b3f996a058bc02f6148a65c1bd80d01d0cb97783c0f8e076cbf', department: 'BSc IT', year: 'Third Year', division: 'A' },
-          { id: 'STU-302', rollNo: 'BSIT302', name: 'Priya Deshmukh', email: 'priya.deshmukh@edupulse.edu', password: '••••••••', passwordHash: 'a17a41f31edd9c896ec920108d93967ef05f2f894b539c37d70feaad5dafa5af', department: 'BSc IT', year: 'Third Year', division: 'A' },
-          { id: 'STU-303', rollNo: 'BSIT303', name: 'Arjun Singh', email: 'arjun.singh@edupulse.edu', password: '••••••••', passwordHash: '56dc8276a056658918fbcb516ca85ed5183cf9172a026d39335424f930908708', department: 'BSc IT', year: 'Third Year', division: 'B' },
-          { id: 'STU-304', rollNo: 'BSIT304', name: 'Neha Gupta', email: 'neha.gupta@edupulse.edu', password: '••••••••', passwordHash: '2156fb41099b8c7f5bc6e244bd76a9c4a2d885582b1b1ea8ba1d86bbdd1d6de9', department: 'BSc IT', year: 'Third Year', division: 'B' }
+          { id: 'STU-301', rollNo: 'BSIT301', name: 'Siddharth Rao', email: 'siddharth.rao@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'Third Year', division: 'A' },
+          { id: 'STU-302', rollNo: 'BSIT302', name: 'Priya Deshmukh', email: 'priya.deshmukh@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'Third Year', division: 'A' },
+          { id: 'STU-303', rollNo: 'BSIT303', name: 'Arjun Singh', email: 'arjun.singh@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'Third Year', division: 'B' },
+          { id: 'STU-304', rollNo: 'BSIT304', name: 'Neha Gupta', email: 'neha.gupta@edupulse.edu', password: '••••••••', department: 'BSc IT', year: 'Third Year', division: 'B' }
         ];
 
         // Build relative dates around current week and previous 2 weeks so weekly filters always look meaningful
@@ -379,6 +405,7 @@
         try {
           localStorage.removeItem('edupulse_admin_pw_v1');
           localStorage.removeItem('edupulse_admin_pw_hash_v1');
+          localStorage.removeItem('edupulse_admin_pw_hash_v2');
         } catch (_) { }
 
         state.students = (Array.isArray(state.students) ? state.students : [])
@@ -787,8 +814,8 @@
         el.innerHTML = `
         <i data-lucide="${iconMap[type] || 'info'}" class="w-4 h-4 mt-0.5 shrink-0 ${iconColor[type] || ''}"></i>
         <div class="flex-1 leading-snug">${esc(message)}</div>
-        <button onclick="document.getElementById('${id}')?.remove()" class="text-slate-400 hover:text-white shrink-0">
-          <i data-lucide="x" class="w-4 h-4"></i>
+        <button type="button" aria-label="Dismiss notification" onclick="document.getElementById('${id}')?.remove()" class="text-slate-300 hover:text-white shrink-0">
+          <i data-lucide="x" aria-hidden="true" class="w-4 h-4"></i>
         </button>
       `;
         container.appendChild(el);
@@ -807,10 +834,10 @@
           <div class="px-5 py-4 border-b border-stone-200 flex items-start justify-between gap-4 bg-stone-50">
             <div>
               <h3 class="text-base font-semibold text-slate-900">${esc(title)}</h3>
-              ${subtitle ? `<p class="text-xs text-slate-500 mt-0.5">${esc(subtitle)}</p>` : ''}
+              ${subtitle ? `<p class="text-xs text-slate-600 mt-0.5">${esc(subtitle)}</p>` : ''}
             </div>
-            <button onclick="window.closeModal()" class="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-stone-200/60 transition">
-              <i data-lucide="x" class="w-5 h-5"></i>
+            <button type="button" aria-label="Close modal" onclick="window.closeModal()" class="p-1 rounded-md text-slate-600 hover:text-slate-900 hover:bg-stone-200/60 transition">
+              <i data-lucide="x" aria-hidden="true" class="w-5 h-5"></i>
             </button>
           </div>
           <div class="p-5 overflow-y-auto flex-1">${bodyHtml}</div>
@@ -1672,15 +1699,32 @@
       const APPS_SCRIPT_CODE = String.raw`/**
  * EduPulse Smart College Attendance ERP — Hardened Google Apps Script (Two-Way Sync + Server Auth)
  * Paste this entire code into Extensions -> Apps Script in your Google Sheet.
+ * IMPORTANT: Run setupServerCredentials(adminEmail, adminPassword, facultyEmail, facultyPassword)
+ * once in the Apps Script editor to store credentials securely in ScriptProperties.
  */
 
-var ADMIN_EMAIL = 'itlab7561@gmail.com';
-var DEFAULT_ADMIN_PW_HASH = 'c79dc8070ca52b543cab96ee2a113442ba624c1b776da310f2dd07587349627b';
-var FACULTY_EMAIL = 'faculty@edupulse.edu';
-var DEFAULT_FACULTY_PW_HASH = 'f6337c70b8b3079ddc5b9f550796a52ead7ff101368aee983b6abaa7a37c34a3';
+function getServerCredentials() {
+  var props = PropertiesService.getScriptProperties();
+  return {
+    adminEmail: String(props.getProperty('ADMIN_EMAIL') || '').trim().toLowerCase(),
+    adminPwHash: String(props.getProperty('ADMIN_PASSWORD_HASH') || '').trim(),
+    facultyEmail: String(props.getProperty('FACULTY_EMAIL') || '').trim().toLowerCase(),
+    facultyPwHash: String(props.getProperty('FACULTY_PASSWORD_HASH') || '').trim()
+  };
+}
+
+function setupServerCredentials(adminEmail, adminPassword, facultyEmail, facultyPassword) {
+  var props = PropertiesService.getScriptProperties();
+  if (adminEmail) props.setProperty('ADMIN_EMAIL', String(adminEmail).trim().toLowerCase());
+  if (adminPassword) props.setProperty('ADMIN_PASSWORD_HASH', sha256HexServer(adminPassword));
+  if (facultyEmail) props.setProperty('FACULTY_EMAIL', String(facultyEmail).trim().toLowerCase());
+  if (facultyPassword) props.setProperty('FACULTY_PASSWORD_HASH', sha256HexServer(facultyPassword));
+}
 
 function testMailAuth() {
-  MailApp.sendEmail(ADMIN_EMAIL, 'EduPulse Test', 'Email permission approved!');
+  var creds = getServerCredentials();
+  if (!creds.adminEmail) throw new Error('Run setupServerCredentials(...) first to set ADMIN_EMAIL.');
+  MailApp.sendEmail(creds.adminEmail, 'EduPulse Test', 'Email permission approved!');
 }
 
 function sha256HexServer(input) {
@@ -1830,20 +1874,15 @@ function doPost(e) {
 
       var session = null;
       var pwHash = sha256HexServer(pw);
+      var creds = getServerCredentials();
 
       if (role === 'admin') {
-        var activeAdminHash = props.getProperty('ADMIN_PASSWORD_HASH') || DEFAULT_ADMIN_PW_HASH;
-        if (activeAdminHash === 'b3a5ccf03d8d0d859b4b8390ae0282203c89c928286f9d15a88172b37be74096') {
-          activeAdminHash = DEFAULT_ADMIN_PW_HASH;
-          props.deleteProperty('ADMIN_PASSWORD_HASH');
-        }
-        props.deleteProperty('ADMIN_PASSWORD');
-        if (iden === ADMIN_EMAIL && pwHash === activeAdminHash) {
-          session = { role: 'admin', userId: 'ADMIN-01', name: 'College Administrator', email: ADMIN_EMAIL, department: 'Administration' };
+        if (creds.adminEmail && creds.adminPwHash && iden === creds.adminEmail && pwHash === creds.adminPwHash) {
+          session = { role: 'admin', userId: 'ADMIN-01', name: 'College Administrator', email: creds.adminEmail, department: 'Administration' };
         }
       } else if (role === 'faculty') {
-        if (iden === FACULTY_EMAIL && pwHash === DEFAULT_FACULTY_PW_HASH) {
-          session = { role: 'faculty', userId: 'FAC-01', name: 'Faculty Member', email: FACULTY_EMAIL, department: 'BSc IT' };
+        if (creds.facultyEmail && creds.facultyPwHash && iden === creds.facultyEmail && pwHash === creds.facultyPwHash) {
+          session = { role: 'faculty', userId: 'FAC-01', name: 'Faculty Member', email: creds.facultyEmail, department: 'BSc IT' };
         }
       } else if (role === 'student') {
         var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1890,8 +1929,9 @@ function doPost(e) {
 
     // 3. Send Admin OTP with 60s cooldown + 5/hour cap (hashed OTP only)
     if (payload.action === 'sendAdminOtp') {
+      var credsOtp = getServerCredentials();
       var reqEmail = String(payload.email || '').trim().toLowerCase();
-      if (reqEmail !== ADMIN_EMAIL) {
+      if (!credsOtp.adminEmail || reqEmail !== credsOtp.adminEmail) {
         return jsonResp({ ok: false, error: 'Email does not match registered Admin email.' });
       }
 
@@ -1922,7 +1962,7 @@ function doPost(e) {
 
       try {
         MailApp.sendEmail(
-          ADMIN_EMAIL,
+          credsOtp.adminEmail,
           'EduPulse College ERP - Admin Password Reset Code',
           'Your 6-digit Admin password reset verification code is: ' + otp + '\n\nThis code expires in 10 minutes. Do not share this code with anyone.'
         );
@@ -1949,13 +1989,14 @@ function doPost(e) {
         return jsonResp({ ok: false, error: 'Too many invalid OTP attempts. Try again in 1 minute.' });
       }
 
+      var credsVerify = getServerCredentials();
       var vEmail = String(payload.email || '').trim().toLowerCase();
       var vOtp = String(payload.otp || '').trim();
       var newPw = String(payload.newPassword || '');
       var savedHash = props.getProperty('ADMIN_OTP_HASH');
       var savedExp = Number(props.getProperty('ADMIN_OTP_EXPIRY') || '0');
 
-      if (vEmail !== ADMIN_EMAIL) return jsonResp({ ok: false, error: 'Invalid Admin email.' });
+      if (!credsVerify.adminEmail || vEmail !== credsVerify.adminEmail) return jsonResp({ ok: false, error: 'Invalid Admin email.' });
       if (!savedHash || now2 > savedExp) {
         return jsonResp({ ok: false, error: 'Verification code expired. Request a new one.' });
       }
@@ -2153,18 +2194,92 @@ function doGet(e) {
 }`;
 
       // =========================================================================
-      // 7. AUTHENTICATION HANDLERS (Hashed Passwords + Rate Limiting + Tokens)
+      // 7. FORM VALIDATION, BOT PROTECTION & AUTHENTICATION HANDLERS
       // =========================================================================
       const MAX_LOGIN_ATTEMPTS = 5;
       const LOGIN_LOCKOUT_MS = 1 * 60 * 1000;
       let adminOtpCooldownUntil = 0;
 
-      function getActiveAdminPasswordHash() {
+      function isValidEmail(val) {
+        return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(val || '').trim());
+      }
+
+      function isValidHttpsUrl(val) {
         try {
-          return localStorage.getItem(STORAGE_KEYS.adminPassword) || LOCKED_ADMIN.passwordHash;
+          const u = new URL(String(val || '').trim());
+          return u.protocol === 'https:' || (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'));
         } catch (_) {
-          return LOCKED_ADMIN.passwordHash;
+          return false;
         }
+      }
+
+      function setFieldError(inputId, errorId, message) {
+        const inputEl = document.getElementById(inputId);
+        const errEl = document.getElementById(errorId);
+        if (inputEl) {
+          inputEl.setAttribute('aria-invalid', 'true');
+          inputEl.classList.add('border-red-500', 'focus:ring-red-600');
+          inputEl.classList.remove('border-stone-300', 'focus:ring-slate-800');
+        }
+        if (errEl) {
+          errEl.textContent = message;
+          errEl.classList.remove('hidden');
+        }
+      }
+
+      function clearFieldError(inputId, errorId) {
+        const inputEl = document.getElementById(inputId);
+        const errEl = document.getElementById(errorId);
+        if (inputEl) {
+          inputEl.removeAttribute('aria-invalid');
+          inputEl.classList.remove('border-red-500', 'focus:ring-red-600');
+          inputEl.classList.add('border-stone-300', 'focus:ring-slate-800');
+        }
+        if (errEl) {
+          errEl.textContent = '';
+          errEl.classList.add('hidden');
+        }
+      }
+
+      const botChallenges = {};
+      function createBotChallenge(key) {
+        const a = Math.floor(Math.random() * 8) + 2;
+        const b = Math.floor(Math.random() * 8) + 1;
+        botChallenges[key] = {
+          question: `${a} + ${b}`,
+          answer: String(a + b),
+          renderedAt: Date.now()
+        };
+        return botChallenges[key];
+      }
+
+      function verifyBotGuard({ key, honeypotId, answerId, answerErrorId, requireChallenge = false }) {
+        const hp = document.getElementById(honeypotId);
+        if (hp && hp.value.trim() !== '') {
+          return { ok: false, reason: 'Automated submission blocked.' };
+        }
+        const ch = botChallenges[key];
+        if (ch && Date.now() - ch.renderedAt < 600) {
+          return { ok: false, reason: 'Please take a moment before submitting the form.' };
+        }
+        if (requireChallenge && ch) {
+          const ansEl = document.getElementById(answerId);
+          const ans = ansEl ? ansEl.value.trim() : '';
+          if (!ans) {
+            setFieldError(answerId, answerErrorId, 'Please complete the human verification check.');
+            return { ok: false, reason: 'Please complete the human verification check.' };
+          }
+          if (ans !== ch.answer) {
+            setFieldError(answerId, answerErrorId, 'Incorrect answer. Please solve the math check.');
+            createBotChallenge(key);
+            const qEl = document.getElementById(`${key}-challenge-q`);
+            if (qEl) qEl.textContent = botChallenges[key].question;
+            if (ansEl) ansEl.value = '';
+            return { ok: false, reason: 'Verification answer incorrect. Try the new prompt.' };
+          }
+          clearFieldError(answerId, answerErrorId);
+        }
+        return { ok: true };
       }
 
       function getLoginRateLimitState() {
@@ -2213,41 +2328,65 @@ function doGet(e) {
       }
 
       function openAdminForgotPasswordModal() {
+        const otpBot = createBotChallenge('afp');
         openModal({
           title: 'Reset Administrator Password',
           subtitle: 'A 6-digit verification code will be sent to your registered Admin email',
           maxWidth: 'max-w-md',
           bodyHtml: `
             <div class="space-y-4">
+              <div class="absolute -left-[9999px] opacity-0 pointer-events-none" aria-hidden="true">
+                <label for="afp-hp">Leave blank</label>
+                <input id="afp-hp" name="website" type="text" tabindex="-1" autocomplete="off" />
+              </div>
+
               <div>
-                <label class="block text-xs font-medium text-slate-700 mb-1">Registered Admin Email *</label>
-                <div class="flex gap-2">
-                  <input id="afp-email" type="email" placeholder="Enter registered Admin email"
+                <label for="afp-email" class="block text-xs font-medium text-slate-700 mb-1">Registered Admin Email *</label>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <input id="afp-email" type="email" required placeholder="Enter registered Admin email"
+                    aria-describedby="afp-email-error"
                     class="flex-1 px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
                   <button type="button" id="afp-send-otp-btn"
-                    class="px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg whitespace-nowrap">
+                    class="px-3.5 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg whitespace-nowrap">
                     Send Code
                   </button>
                 </div>
+                <p id="afp-email-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
+              </div>
+
+              <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
+                <label for="afp-bot-ans" class="block text-xs font-medium text-slate-700 mb-1">
+                  Anti-Bot Verification: What is <strong id="afp-challenge-q">${esc(otpBot.question)}</strong>? *
+                </label>
+                <input id="afp-bot-ans" type="text" inputmode="numeric" placeholder="Enter sum"
+                  aria-describedby="afp-bot-error"
+                  class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="afp-bot-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
 
               <div id="afp-otp-banner" class="hidden p-3 rounded-lg border text-xs"></div>
 
               <div id="afp-step2" class="hidden space-y-3 pt-2 border-t border-stone-200">
                 <div>
-                  <label class="block text-xs font-medium text-slate-700 mb-1">6-Digit Verification Code (from Email) *</label>
-                  <input id="afp-otp" type="text" maxlength="6" placeholder="Enter 6-digit code from Gmail"
+                  <label for="afp-otp" class="block text-xs font-medium text-slate-700 mb-1">6-Digit Verification Code (from Email) *</label>
+                  <input id="afp-otp" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit code from Gmail"
+                    aria-describedby="afp-otp-error"
                     class="w-full px-3 py-2 text-sm font-mono border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                  <p id="afp-otp-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-slate-700 mb-1">New Password * (min 6 characters)</label>
-                  <input id="afp-new-pw" type="password" placeholder="Enter new password"
+                  <label for="afp-new-pw" class="block text-xs font-medium text-slate-700 mb-1">New Password * (min 6 characters)</label>
+                  <input id="afp-new-pw" type="password" minlength="6" placeholder="Enter new password"
+                    aria-describedby="afp-new-pw-error"
                     class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                  <p id="afp-new-pw-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-slate-700 mb-1">Confirm New Password *</label>
-                  <input id="afp-confirm-pw" type="password" placeholder="Re-enter new password"
+                  <label for="afp-confirm-pw" class="block text-xs font-medium text-slate-700 mb-1">Confirm New Password *</label>
+                  <input id="afp-confirm-pw" type="password" minlength="6" placeholder="Re-enter new password"
+                    aria-describedby="afp-confirm-pw-error"
                     class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                  <p id="afp-confirm-pw-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
                 </div>
               </div>
             </div>
@@ -2256,6 +2395,10 @@ function doGet(e) {
             <button type="button" onclick="window.closeModal()" class="px-3.5 py-2 text-sm font-medium text-slate-700 bg-white border border-stone-300 rounded-lg hover:bg-stone-100">Cancel</button>
             <button type="button" id="afp-reset-btn" class="hidden px-4 py-2 text-sm font-semibold text-white bg-slate-800 hover:bg-slate-900 rounded-lg">Update Password</button>
           `
+        });
+
+        ['afp-email', 'afp-bot-ans', 'afp-otp', 'afp-new-pw', 'afp-confirm-pw'].forEach(id => {
+          document.getElementById(id)?.addEventListener('input', () => clearFieldError(id, `${id}-error`.replace('afp-bot-ans-error', 'afp-bot-error')));
         });
 
         const sendOtpBtn = document.getElementById('afp-send-otp-btn');
@@ -2287,18 +2430,27 @@ function doGet(e) {
         }
 
         sendOtpBtn.onclick = async () => {
+          clearFieldError('afp-email', 'afp-email-error');
+          clearFieldError('afp-bot-ans', 'afp-bot-error');
           if (Date.now() < adminOtpCooldownUntil) {
             const left = Math.ceil((adminOtpCooldownUntil - Date.now()) / 1000);
             showToast(`Please wait ${left}s before requesting another code.`, 'warning');
             return;
           }
           const email = document.getElementById('afp-email').value.trim();
-          if (!email) {
-            showToast('Please enter the registered Admin email address.', 'warning');
+          if (!email || !isValidEmail(email)) {
+            setFieldError('afp-email', 'afp-email-error', 'Please enter a valid registered Admin email address.');
             return;
           }
-          if (email.toLowerCase() !== LOCKED_ADMIN.email.toLowerCase()) {
-            showToast('No Administrator account matches this email address.', 'error');
+          const botCheck = verifyBotGuard({
+            key: 'afp',
+            honeypotId: 'afp-hp',
+            answerId: 'afp-bot-ans',
+            answerErrorId: 'afp-bot-error',
+            requireChallenge: true
+          });
+          if (!botCheck.ok) {
+            showToast(botCheck.reason, 'warning');
             return;
           }
           if (!isAppsScriptConfigured()) {
@@ -2329,7 +2481,6 @@ function doGet(e) {
               cooldownStarted = true;
               startOtpCooldown(60);
             } else {
-              // If old Apps Script ran syncAll with empty arrays, immediately restore sheets
               if (data && data.syncedAt) {
                 pushToAppsScript(true);
               }
@@ -2337,7 +2488,7 @@ function doGet(e) {
               banner.textContent = (data && data.error)
                 ? data.error
                 : 'Please update and re-deploy the latest Google Apps Script code (New version) from Admin -> Google Sheets & CSV and authorize email permission.';
-              showToast((data && data.error) || 'Re-deploy updated Apps Script (New version) to enable Email OTP.', 'warning');
+              showToast((data && data.error) || 'Could not verify Admin email or send OTP.', 'warning');
             }
           } catch (err) {
             banner.className = 'p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700';
@@ -2352,23 +2503,29 @@ function doGet(e) {
         };
 
         document.getElementById('afp-reset-btn').onclick = async () => {
+          clearFieldError('afp-otp', 'afp-otp-error');
+          clearFieldError('afp-new-pw', 'afp-new-pw-error');
+          clearFieldError('afp-confirm-pw', 'afp-confirm-pw-error');
+
           const email = document.getElementById('afp-email').value.trim();
           const otp = document.getElementById('afp-otp').value.trim();
           const newPw = document.getElementById('afp-new-pw').value;
           const confirmPw = document.getElementById('afp-confirm-pw').value;
 
-          if (!otp || otp.length !== 6) {
-            showToast('Please enter the 6-digit verification code from your email.', 'warning');
-            return;
+          let valid = true;
+          if (!/^\d{6}$/.test(otp)) {
+            setFieldError('afp-otp', 'afp-otp-error', 'Enter the 6-digit numeric verification code.');
+            valid = false;
           }
           if (!newPw || newPw.length < 6) {
-            showToast('New password must be at least 6 characters long.', 'warning');
-            return;
+            setFieldError('afp-new-pw', 'afp-new-pw-error', 'New password must be at least 6 characters long.');
+            valid = false;
           }
           if (newPw !== confirmPw) {
-            showToast('New password and Confirm password do not match.', 'error');
-            return;
+            setFieldError('afp-confirm-pw', 'afp-confirm-pw-error', 'Passwords do not match.');
+            valid = false;
           }
+          if (!valid) return;
 
           const resetBtn = document.getElementById('afp-reset-btn');
           resetBtn.disabled = true;
@@ -2383,12 +2540,9 @@ function doGet(e) {
             const data = await res.json();
 
             if (data && data.ok && data.resetDone) {
-              try {
-                localStorage.setItem(STORAGE_KEYS.adminPassword, sha256Hex(newPw));
-              } catch (_) { }
               clearLoginRateLimit();
               closeModal();
-              showToast('Admin password updated successfully! Sign in with your new password.', 'success');
+              showToast('Admin password updated on server! Sign in with your new password.', 'success');
             } else {
               showToast((data && data.error) || 'Invalid or expired verification code.', 'error');
             }
@@ -2403,19 +2557,55 @@ function doGet(e) {
 
       async function handleLoginSubmit(e) {
         e.preventDefault();
+        clearFieldError('login-identifier', 'login-identifier-error');
+        clearFieldError('login-password', 'login-password-error');
+        clearFieldError('login-bot-ans', 'login-bot-error');
+
         const role = document.getElementById('login-role').value;
         const identifier = document.getElementById('login-identifier').value.trim();
         const password = document.getElementById('login-password').value;
         const btn = document.getElementById('login-submit-btn');
 
-        if (!identifier || !password) {
-          showToast('Please enter both your ID/Email and Password.', 'warning');
-          return;
+        let hasFormError = false;
+        if (!identifier) {
+          setFieldError('login-identifier', 'login-identifier-error', role === 'student' ? 'Please enter your Roll No. or Email.' : 'Please enter your institutional email.');
+          hasFormError = true;
+        } else if (role !== 'student' && !isValidEmail(identifier)) {
+          setFieldError('login-identifier', 'login-identifier-error', 'Please enter a valid email address.');
+          hasFormError = true;
         }
+        if (!password) {
+          setFieldError('login-password', 'login-password-error', 'Please enter your password.');
+          hasFormError = true;
+        } else if (password.length < 4) {
+          setFieldError('login-password', 'login-password-error', 'Password must be at least 4 characters.');
+          hasFormError = true;
+        }
+        if (hasFormError) return;
 
+        const rlState = getLoginRateLimitState();
         const rlStatus = checkLoginRateLimit();
         if (rlStatus.blocked) {
           showToast(`Too many failed login attempts. Try again in ${rlStatus.secsLeft} second(s).`, 'error');
+          return;
+        }
+
+        const requireBotChallenge = rlState.count >= 2;
+        const botCheck = verifyBotGuard({
+          key: 'login',
+          honeypotId: 'login-hp',
+          answerId: 'login-bot-ans',
+          answerErrorId: 'login-bot-error',
+          requireChallenge: requireBotChallenge
+        });
+        if (!botCheck.ok) {
+          recordFailedLoginAttempt();
+          showToast(botCheck.reason, 'warning');
+          return;
+        }
+
+        if (!isAppsScriptConfigured()) {
+          showToast('Authentication server URL is not configured. Please contact your College Administrator.', 'error');
           return;
         }
 
@@ -2432,177 +2622,48 @@ function doGet(e) {
             await pendingPushPromise;
           }
 
-          let legacyAppsScriptDetected = false;
-          if (isAppsScriptConfigured()) {
-            try {
-              const controller = new AbortController();
-              const timer = setTimeout(() => controller.abort(), 8000);
-              const res = await fetch(state.settings.appsScriptUrl.trim(), {
-                method: 'POST',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ action: 'login', role, identifier, password }),
-                signal: controller.signal
-              });
-              clearTimeout(timer);
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 10000);
+          const res = await fetch(state.settings.appsScriptUrl.trim(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: 'login', role, identifier, password }),
+            signal: controller.signal
+          });
+          clearTimeout(timer);
 
-              if (res.ok) {
-                const data = await res.json();
-                const serverUser = data && (data.user || data.session);
-                if (data && data.ok && data.token && serverUser) {
-                  clearLoginRateLimit();
-                  state.session = { ...serverUser, token: data.token };
-                  state.activeTab = state.session.role === 'student' ? 'student_dashboard' : 'dashboard';
-                  if (state.session.role === 'admin') {
-                    try { localStorage.setItem(STORAGE_KEYS.adminPassword, sha256Hex(password)); } catch (_) { }
-                  }
-                  saveCollection('session');
-                  showToast(`Signed in as ${state.session.name}.`, 'success');
-                  render();
-                  pullFromAppsScript(true).then(pulled => { if (pulled) render(); });
-                  return;
-                }
-                const isUnknownAction = data && data.ok === false && /unknown action/i.test(String(data.error || ''));
-                const adminLocalConfiguredMatch = role === 'admin'
-                  && identifier.toLowerCase() === LOCKED_ADMIN.email.toLowerCase()
-                  && sha256Hex(password) === getActiveAdminPasswordHash();
-                if ((data && data.syncedAt && !data.token) || isUnknownAction || adminLocalConfiguredMatch) {
-                  legacyAppsScriptDetected = true;
-                } else if (data && data.ok === false && !data.offlineMock) {
-                  recordFailedLoginAttempt();
-                  resetLoginBtn();
-                  showToast(data.error || 'Invalid credentials.', 'error');
-                  return;
-                }
-              }
-            } catch (_) {
-              // Network/offline error: fall through to local SHA-256 verification
-            }
+          if (!res.ok) {
+            throw new Error(`Authentication server returned HTTP ${res.status}`);
           }
 
-          const inputHash = sha256Hex(password);
-          const trimmedHash = sha256Hex(password.trim());
-
-          if (role === 'admin') {
-            let adminMatched = (identifier.toLowerCase() === LOCKED_ADMIN.email.toLowerCase() && inputHash === getActiveAdminPasswordHash());
-            if (!adminMatched && legacyAppsScriptDetected && identifier.toLowerCase() === LOCKED_ADMIN.email.toLowerCase()) {
-              try {
-                const legRes = await fetch(state.settings.appsScriptUrl.trim(), {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                  body: JSON.stringify({ action: 'verifyAdminLogin', email: identifier, password })
-                });
-                const legData = await legRes.json();
-                if (legData && legData.ok && legData.valid) {
-                  adminMatched = true;
-                  try { localStorage.setItem(STORAGE_KEYS.adminPassword, inputHash); } catch (_) { }
-                }
-              } catch (_) { }
+          const data = await res.json();
+          const serverUser = data && (data.user || data.session);
+          if (data && data.ok && data.token && serverUser) {
+            clearLoginRateLimit();
+            state.session = { ...serverUser, token: data.token };
+            state.activeTab = state.session.role === 'student' ? 'student_dashboard' : 'dashboard';
+            saveCollection('session');
+            if (window.EduPulseAnalytics) {
+              window.EduPulseAnalytics.track('login', { role: state.session.role });
             }
-            if (adminMatched) {
-              clearLoginRateLimit();
-              state.session = {
-                role: 'admin',
-                userId: 'ADMIN-01',
-                name: LOCKED_ADMIN.name,
-                email: LOCKED_ADMIN.email,
-                department: LOCKED_ADMIN.department,
-                token: ''
-              };
-              state.activeTab = 'dashboard';
-              saveCollection('session');
-              showToast(
-                legacyAppsScriptDetected
-                  ? 'Signed in locally. Re-deploy updated Apps Script (New version) for server auth.'
-                  : 'Signed in as College Administrator.',
-                legacyAppsScriptDetected ? 'warning' : 'success'
-              );
-              if (legacyAppsScriptDetected) pushToAppsScript(true);
-              render();
-              return;
-            }
-            const rl = recordFailedLoginAttempt();
-            resetLoginBtn();
-            showToast(
-              rl.count >= MAX_LOGIN_ATTEMPTS
-                ? 'Too many failed attempts. Locked for 1 minute.'
-                : 'Invalid Administrator email or password.',
-              'error'
-            );
+            showToast(`Signed in as ${state.session.name}.`, 'success');
+            render();
+            pullFromAppsScript(true).then(pulled => { if (pulled) render(); });
             return;
           }
 
-          if (role === 'faculty') {
-            if (identifier.toLowerCase() === LOCKED_FACULTY.email.toLowerCase() && inputHash === LOCKED_FACULTY.passwordHash) {
-              clearLoginRateLimit();
-              state.session = {
-                role: 'faculty',
-                userId: 'FAC-01',
-                name: LOCKED_FACULTY.name,
-                email: LOCKED_FACULTY.email,
-                department: LOCKED_FACULTY.department,
-                token: ''
-              };
-              state.activeTab = 'dashboard';
-              saveCollection('session');
-              showToast(
-                legacyAppsScriptDetected
-                  ? 'Signed in locally. Re-deploy updated Apps Script (New version) for server auth.'
-                  : 'Signed in as Faculty Member (BSc IT).',
-                legacyAppsScriptDetected ? 'warning' : 'success'
-              );
-              if (legacyAppsScriptDetected) pushToAppsScript(true);
-              render();
-              return;
-            }
-            const rl = recordFailedLoginAttempt();
-            resetLoginBtn();
-            showToast(
-              rl.count >= MAX_LOGIN_ATTEMPTS
-                ? 'Too many failed attempts. Locked for 1 minute.'
-                : 'Invalid Faculty email or password.',
-              'error'
-            );
-            return;
+          const rl = recordFailedLoginAttempt();
+          resetLoginBtn();
+          if (rl.count >= 2 && document.getElementById('login-bot-wrap')) {
+            const ch = createBotChallenge('login');
+            document.getElementById('login-bot-wrap').classList.remove('hidden');
+            const qEl = document.getElementById('login-challenge-q');
+            if (qEl) qEl.textContent = ch.question;
           }
-
-          if (role === 'student') {
-            const matched = state.students.find(s =>
-              (s.rollNo.toLowerCase() === identifier.toLowerCase() || s.email.toLowerCase() === identifier.toLowerCase()) &&
-              s.passwordHash &&
-              (s.passwordHash === inputHash || s.passwordHash === trimmedHash)
-            );
-            if (matched) {
-              clearLoginRateLimit();
-              state.session = {
-                role: 'student',
-                userId: matched.id,
-                rollNo: matched.rollNo,
-                name: matched.name,
-                email: matched.email,
-                department: matched.department,
-                year: matched.year,
-                division: matched.division,
-                token: ''
-              };
-              state.activeTab = 'student_dashboard';
-              saveCollection('session');
-              showToast(`Welcome back, ${matched.name}!`, 'success');
-              if (legacyAppsScriptDetected) pushToAppsScript(true);
-              render();
-              return;
-            }
-            const rl = recordFailedLoginAttempt();
-            resetLoginBtn();
-            showToast(
-              rl.count >= MAX_LOGIN_ATTEMPTS
-                ? 'Too many failed attempts. Locked for 1 minute.'
-                : 'Invalid Roll No. / Email or Password. Contact Admin if needed.',
-              'error'
-            );
-          }
+          showToast((data && data.error) || (rl.count >= MAX_LOGIN_ATTEMPTS ? 'Too many failed attempts. Locked for 1 minute.' : 'Invalid credentials.'), 'error');
         } catch (err) {
           resetLoginBtn();
-          showToast(`Login error: ${err.message}`, 'error');
+          showToast(`Unable to reach authentication server: ${err.message}`, 'error');
         }
       }
 
@@ -2983,29 +3044,37 @@ function doGet(e) {
           title: isEdit ? 'Edit Student Record' : 'Add New Student',
           subtitle: isEdit ? `Updating profile for ${stu.rollNo}` : 'Create a student account (Admin-issued credentials)',
           bodyHtml: `
-          <form id="student-form" class="space-y-4">
+          <form id="student-form" class="space-y-4" novalidate>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label class="block text-xs font-medium text-slate-700 mb-1">Roll No. *</label>
+                <label for="sf-roll" class="block text-xs font-medium text-slate-700 mb-1">Roll No. *</label>
                 <input id="sf-roll" type="text" required value="${esc(stu?.rollNo || '')}" placeholder="e.g. BSIT105"
+                  aria-describedby="sf-roll-error"
                   class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="sf-roll-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
               <div>
-                <label class="block text-xs font-medium text-slate-700 mb-1">Full Name *</label>
+                <label for="sf-name" class="block text-xs font-medium text-slate-700 mb-1">Full Name *</label>
                 <input id="sf-name" type="text" required value="${esc(stu?.name || '')}" placeholder="Student full name"
+                  aria-describedby="sf-name-error"
                   class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="sf-name-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label class="block text-xs font-medium text-slate-700 mb-1">Email *</label>
+                <label for="sf-email" class="block text-xs font-medium text-slate-700 mb-1">Email *</label>
                 <input id="sf-email" type="email" required value="${esc(stu?.email || '')}" placeholder="student@edupulse.edu"
+                  aria-describedby="sf-email-error"
                   class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="sf-email-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
               <div>
-                <label class="block text-xs font-medium text-slate-700 mb-1">${isEdit ? 'New Password (leave blank to keep current)' : 'Password * (min 6 characters)'}</label>
+                <label for="sf-password" class="block text-xs font-medium text-slate-700 mb-1">${isEdit ? 'New Password (leave blank to keep current)' : 'Password * (min 6 characters)'}</label>
                 <input id="sf-password" type="password" ${isEdit ? '' : 'required'} value="" placeholder="${isEdit ? 'Leave blank to keep existing password' : 'Set login password (min 6 chars)'}"
+                  aria-describedby="sf-password-error"
                   class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="sf-password-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -3036,7 +3105,16 @@ function doGet(e) {
         `
         });
 
+        ['sf-roll', 'sf-name', 'sf-email', 'sf-password'].forEach(id => {
+          document.getElementById(id)?.addEventListener('input', () => clearFieldError(id, `${id}-error`));
+        });
+
         document.getElementById('sf-save-btn').onclick = () => {
+          clearFieldError('sf-roll', 'sf-roll-error');
+          clearFieldError('sf-name', 'sf-name-error');
+          clearFieldError('sf-email', 'sf-email-error');
+          clearFieldError('sf-password', 'sf-password-error');
+
           const rollNo = document.getElementById('sf-roll').value.trim();
           const name = document.getElementById('sf-name').value.trim();
           const email = document.getElementById('sf-email').value.trim();
@@ -3045,12 +3123,25 @@ function doGet(e) {
           const year = document.getElementById('sf-year').value;
           const division = document.getElementById('sf-div').value;
 
-          if (!rollNo || !name || !email || (!isEdit && !password)) {
-            showToast('Roll No, Name, Email, and Password are required.', 'warning');
-            return;
+          let valid = true;
+          if (!rollNo || !/^[A-Za-z0-9_-]{2,20}$/.test(rollNo)) {
+            setFieldError('sf-roll', 'sf-roll-error', 'Enter a valid Roll No. (2-20 letters/numbers).');
+            valid = false;
           }
-          if (password && password.length < 6) {
-            showToast('Student password must be at least 6 characters long.', 'warning');
+          if (!name || name.length < 2) {
+            setFieldError('sf-name', 'sf-name-error', 'Enter student full name (min 2 characters).');
+            valid = false;
+          }
+          if (!email || !isValidEmail(email)) {
+            setFieldError('sf-email', 'sf-email-error', 'Enter a valid email address.');
+            valid = false;
+          }
+          if ((!isEdit && !password) || (password && password.length < 6)) {
+            setFieldError('sf-password', 'sf-password-error', 'Password must be at least 6 characters long.');
+            valid = false;
+          }
+          if (!valid) {
+            showToast('Please fix the highlighted fields.', 'warning');
             return;
           }
 
@@ -3208,25 +3299,31 @@ function doGet(e) {
           title: 'Schedule New Lecture',
           subtitle: 'Scheduled lectures immediately reflect for Admin, Faculty & Students',
           bodyHtml: `
-          <form id="lecture-form" class="space-y-4">
+          <form id="lecture-form" class="space-y-4" novalidate>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label class="block text-xs font-medium text-slate-700 mb-1">Subject Name *</label>
+                <label for="lf-subject" class="block text-xs font-medium text-slate-700 mb-1">Subject Name *</label>
                 <input id="lf-subject" type="text" required placeholder="e.g. Cloud Computing"
+                  aria-describedby="lf-subject-error"
                   class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="lf-subject-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
               <div>
-                <label class="block text-xs font-medium text-slate-700 mb-1">Faculty Name *</label>
+                <label for="lf-faculty" class="block text-xs font-medium text-slate-700 mb-1">Faculty Name *</label>
                 <input id="lf-faculty" type="text" required value="${esc(defaultFaculty)}"
+                  aria-describedby="lf-faculty-error"
                   class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="lf-faculty-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div>
-                <label class="block text-xs font-medium text-slate-700 mb-1">Classroom *</label>
+                <label for="lf-room" class="block text-xs font-medium text-slate-700 mb-1">Classroom *</label>
                 <input id="lf-room" type="text" required placeholder="e.g. Lab 201"
+                  aria-describedby="lf-room-error"
                   class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="lf-room-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
               <div>
                 <label class="block text-xs font-medium text-slate-700 mb-1">Department</label>
@@ -3284,7 +3381,15 @@ function doGet(e) {
         document.getElementById('lf-start').addEventListener('input', updateDur);
         document.getElementById('lf-end').addEventListener('input', updateDur);
 
+        ['lf-subject', 'lf-faculty', 'lf-room'].forEach(id => {
+          document.getElementById(id)?.addEventListener('input', () => clearFieldError(id, `${id}-error`));
+        });
+
         document.getElementById('lf-save-btn').onclick = () => {
+          clearFieldError('lf-subject', 'lf-subject-error');
+          clearFieldError('lf-faculty', 'lf-faculty-error');
+          clearFieldError('lf-room', 'lf-room-error');
+
           const subject = document.getElementById('lf-subject').value.trim();
           const facultyName = document.getElementById('lf-faculty').value.trim();
           const classroom = document.getElementById('lf-room').value.trim();
@@ -3295,7 +3400,20 @@ function doGet(e) {
           const endTime = document.getElementById('lf-end').value;
           const durationHours = calculateDurationHours(startTime, endTime);
 
-          if (!subject || !facultyName || !classroom || !date || !startTime || !endTime) {
+          let valid = true;
+          if (!subject) {
+            setFieldError('lf-subject', 'lf-subject-error', 'Subject name is required.');
+            valid = false;
+          }
+          if (!facultyName) {
+            setFieldError('lf-faculty', 'lf-faculty-error', 'Faculty name is required.');
+            valid = false;
+          }
+          if (!classroom) {
+            setFieldError('lf-room', 'lf-room-error', 'Classroom is required.');
+            valid = false;
+          }
+          if (!valid || !date || !startTime || !endTime) {
             showToast('Please fill in all required lecture fields.', 'warning');
             return;
           }
@@ -3507,33 +3625,42 @@ function doGet(e) {
       // 10. VIEW RENDERERS
       // =========================================================================
       function renderLoginView() {
+        const loginBot = createBotChallenge('login');
+        const rlState = getLoginRateLimitState();
+        const showBotChallenge = rlState.count >= 2;
         return `
-        <div class="min-h-screen bg-stone-100 flex flex-col justify-center items-center p-4 sm:p-6">
-          <div class="w-full max-w-md bg-white border border-stone-200 rounded-2xl shadow-sm overflow-hidden fade-in">
+        <div class="min-h-screen bg-stone-100 flex flex-col justify-center items-center p-4 sm:p-6 pb-20">
+          <main class="w-full max-w-md bg-white border border-stone-200 rounded-2xl shadow-sm overflow-hidden fade-in">
             <div class="bg-slate-900 text-white px-6 py-6">
               <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center">
-                  <i data-lucide="graduation-cap" class="w-5 h-5 text-stone-200"></i>
-                </div>
+                <img src="./favicon.svg" alt="EduPulse College ERP logo" width="40" height="40" class="w-10 h-10 rounded-xl shrink-0" />
                 <div>
                   <h1 class="text-lg font-bold tracking-tight">EduPulse College ERP</h1>
-                  <p class="text-xs text-slate-300">Smart Attendance &amp; Defaulter Management</p>
+                  <p class="text-xs text-slate-200">Smart Attendance &amp; Defaulter Management</p>
                 </div>
               </div>
+              <p class="mt-3 text-xs text-slate-300 leading-relaxed">
+                Track attendance percentages, 75% defaulter status, and lecture timetables in one secure portal.
+              </p>
             </div>
 
-            <form id="login-form" class="p-6 space-y-4">
+            <form id="login-form" class="p-6 space-y-4" novalidate>
+              <div class="absolute -left-[9999px] opacity-0 pointer-events-none" aria-hidden="true">
+                <label for="login-hp">Website</label>
+                <input id="login-hp" name="website" type="text" tabindex="-1" autocomplete="off" />
+              </div>
+
               <div>
-                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Select Portal Role</label>
-                <div class="grid grid-cols-3 gap-2" id="role-selector-pills">
+                <span class="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">Select Portal Role</span>
+                <div class="grid grid-cols-3 gap-2" id="role-selector-pills" role="group" aria-label="Portal Role">
                   ${[
             { val: 'admin', label: 'Admin', icon: 'shield-check' },
             { val: 'faculty', label: 'Faculty', icon: 'book-open-check' },
             { val: 'student', label: 'Student', icon: 'user-check' }
           ].map((r, i) => `
-                    <button type="button" data-role="${r.val}"
-                      class="role-pill flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-lg border text-xs font-medium transition ${i === 0 ? 'bg-slate-800 text-white border-slate-800' : 'bg-stone-50 text-slate-700 border-stone-200 hover:bg-stone-100'}">
-                      <i data-lucide="${r.icon}" class="w-4 h-4"></i>
+                    <button type="button" data-role="${r.val}" aria-pressed="${i === 0 ? 'true' : 'false'}"
+                      class="role-pill min-h-[44px] flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-lg border text-xs font-medium transition ${i === 0 ? 'bg-slate-800 text-white border-slate-800' : 'bg-stone-50 text-slate-700 border-stone-300 hover:bg-stone-100'}">
+                      <i data-lucide="${r.icon}" aria-hidden="true" class="w-4 h-4"></i>
                       <span>${r.label}</span>
                     </button>
                   `).join('')}
@@ -3542,46 +3669,65 @@ function doGet(e) {
               </div>
 
               <div>
-                <label id="login-id-label" class="block text-xs font-medium text-slate-700 mb-1">Email Address</label>
+                <label id="login-id-label" for="login-identifier" class="block text-xs font-medium text-slate-700 mb-1">Email Address</label>
                 <input id="login-identifier" type="text" autocomplete="username" required
+                  aria-describedby="login-identifier-error"
                   placeholder="Enter your institutional email"
                   class="w-full px-3.5 py-2.5 text-sm border border-stone-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="login-identifier-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
 
               <div>
                 <div class="flex items-center justify-between mb-1">
-                  <label class="block text-xs font-medium text-slate-700">Password</label>
-                  <button type="button" id="admin-forgot-pw-btn" class="text-xs font-medium text-slate-600 hover:text-slate-900 hover:underline">Forgot Password?</button>
+                  <label for="login-password" class="block text-xs font-medium text-slate-700">Password</label>
+                  <button type="button" id="admin-forgot-pw-btn" class="text-xs font-medium text-slate-700 hover:text-slate-900 hover:underline">Forgot Password?</button>
                 </div>
                 <div class="relative">
                   <input id="login-password" type="password" autocomplete="current-password" required
+                    aria-describedby="login-password-error"
                     placeholder="Enter your password"
-                    class="w-full px-3.5 py-2.5 pr-10 text-sm border border-stone-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-800" />
-                  <button type="button" id="toggle-pw-btn" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
-                    <i data-lucide="eye" class="w-4 h-4"></i>
+                    class="w-full px-3.5 py-2.5 pr-11 text-sm border border-stone-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                  <button type="button" id="toggle-pw-btn" aria-label="Show or hide password" class="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-600 hover:text-slate-900 rounded">
+                    <i data-lucide="eye" aria-hidden="true" class="w-4 h-4"></i>
                   </button>
                 </div>
+                <p id="login-password-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
 
+              <div id="login-bot-wrap" class="${showBotChallenge ? '' : 'hidden'} p-3 rounded-lg bg-stone-50 border border-stone-300">
+                <label for="login-bot-ans" class="block text-xs font-medium text-slate-800 mb-1">
+                  Security Check: What is <strong id="login-challenge-q">${esc(loginBot.question)}</strong>?
+                </label>
+                <input id="login-bot-ans" type="text" inputmode="numeric" placeholder="Enter sum to continue"
+                  aria-describedby="login-bot-error"
+                  class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="login-bot-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
+              </div>
+
+              <!-- Single Clear Primary Call to Action -->
               <button id="login-submit-btn" type="submit"
-                class="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold rounded-lg transition shadow-sm">
+                class="w-full min-h-[46px] py-3 px-4 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg transition shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-slate-900">
                 Sign In to Portal
               </button>
 
               <div class="p-3 rounded-lg bg-stone-50 border border-stone-200 flex items-start gap-2.5">
-                <i data-lucide="info" class="w-4 h-4 text-slate-600 mt-0.5 shrink-0"></i>
-                <p class="text-xs text-slate-600 leading-relaxed">
-                  <strong>Student Notice:</strong> Self-registration is disabled. Student accounts (Roll No., Email &amp; Password) are created or imported by the College Administrator.
+                <i data-lucide="info" aria-hidden="true" class="w-4 h-4 text-slate-700 mt-0.5 shrink-0"></i>
+                <p class="text-xs text-slate-700 leading-relaxed">
+                  <strong>Student Notice:</strong> Self-registration is disabled. Student accounts are issued by the College Administrator.
                 </p>
               </div>
             </form>
-          </div>
+          </main>
 
-          <p class="mt-4 text-xs text-slate-500 flex items-center gap-3 flex-wrap justify-center">
-            <span>${isAppsScriptConfigured() ? 'Cloud Sync Active via Google Apps Script' : 'Local Browser Storage Mode'}</span>
-            <span>•</span>
-            <button type="button" onclick="window.openPrivacyPolicyModal()" class="text-slate-700 hover:underline font-medium">Privacy Policy &amp; Data Deletion</button>
-          </p>
+          <footer class="mt-5 text-xs text-slate-700 flex items-center gap-x-3 gap-y-1.5 flex-wrap justify-center max-w-md text-center">
+            <span>${isAppsScriptConfigured() ? 'HTTPS &amp; Cloud Sync Ready' : 'Local Browser Storage Mode'}</span>
+            <span aria-hidden="true">&bull;</span>
+            <a href="./privacy.html" class="text-slate-800 hover:text-slate-900 hover:underline font-medium">Privacy Policy</a>
+            <span aria-hidden="true">&bull;</span>
+            <a href="./terms.html" class="text-slate-800 hover:text-slate-900 hover:underline font-medium">Terms &amp; Conditions</a>
+            <span aria-hidden="true">&bull;</span>
+            <button type="button" onclick="window.openCookieSettingsBanner()" class="text-slate-800 hover:text-slate-900 hover:underline font-medium">Cookie Settings</button>
+          </footer>
         </div>
       `;
       }
@@ -3912,7 +4058,7 @@ function doGet(e) {
                               </span>
                             `).join('')}
                           </div>
-                        ` : `<span class="text-slate-400">No lectures in selected range</span>`}
+                        ` : `<span class="text-slate-600">No lectures in selected range</span>`}
                       </td>
                       <td class="px-4 py-3 whitespace-nowrap">
                         <div class="text-sm font-bold text-slate-900">${m.percentage}%</div>
@@ -4136,7 +4282,7 @@ function doGet(e) {
               <div class="px-5 py-3.5 bg-stone-50 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
                   <input type="text" value="${esc(state.filters.attendanceSearch)}" oninput="window.setFilter('attendanceSearch', this.value, true)"
-                    placeholder="Search student name or Roll No..." class="px-3 py-1.5 text-xs border border-stone-300 rounded-lg bg-white w-52" />
+                    placeholder="Search student name or Roll No..." class="px-3 py-1.5 text-xs border border-stone-300 rounded-lg bg-white w-full sm:w-52" />
                   <select onchange="window.setFilter('attendanceDivision', this.value)" class="px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white">
                     <option value="All" ${state.filters.attendanceDivision === 'All' ? 'selected' : ''}>All Divisions</option>
                     <option value="A" ${state.filters.attendanceDivision === 'A' ? 'selected' : ''}>Division A</option>
@@ -4350,7 +4496,7 @@ function doGet(e) {
                   ${(state.auditLogs || []).length ? (state.auditLogs || []).slice(0, 50).map(a => `
                     <tr class="hover:bg-stone-50/70">
                       <td class="px-4 py-2 whitespace-nowrap text-slate-500 font-mono text-[11px]">${esc(String(a.timestamp || '').slice(0, 19).replace('T', ' '))}</td>
-                      <td class="px-4 py-2 text-slate-800 font-medium">${esc(a.actorName)} <span class="text-slate-400">(${esc(a.actorRole)})</span></td>
+                      <td class="px-4 py-2 text-slate-800 font-medium">${esc(a.actorName)} <span class="text-slate-600">(${esc(a.actorRole)})</span></td>
                       <td class="px-4 py-2"><span class="px-2 py-0.5 rounded bg-stone-100 border border-stone-200 font-mono text-[11px] text-slate-700">${esc(a.action)}</span></td>
                       <td class="px-4 py-2 text-slate-600">${esc(a.summary)}</td>
                     </tr>
@@ -4813,28 +4959,26 @@ function doGet(e) {
           <aside class="fixed lg:static inset-y-0 left-0 z-40 w-64 bg-slate-900 text-stone-100 flex flex-col transition-transform duration-200 ${state.mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}">
             <div class="px-5 py-5 border-b border-slate-800 flex items-center justify-between">
               <div class="flex items-center gap-2.5">
-                <div class="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center">
-                  <i data-lucide="graduation-cap" class="w-4 h-4 text-stone-200"></i>
-                </div>
+                <img src="./favicon.svg" alt="EduPulse College ERP logo" width="32" height="32" class="w-8 h-8 rounded-lg shrink-0" />
                 <div>
                   <div class="text-sm font-bold tracking-tight">EduPulse ERP</div>
-                  <div class="text-[11px] text-slate-400 capitalize">${esc(role)} Portal</div>
+                  <div class="text-[11px] text-slate-300 capitalize">${esc(role)} Portal</div>
                 </div>
               </div>
-              <button onclick="window.toggleMobileSidebar(false)" class="lg:hidden text-slate-400 hover:text-white">
-                <i data-lucide="x" class="w-5 h-5"></i>
+              <button type="button" aria-label="Close navigation menu" onclick="window.toggleMobileSidebar(false)" class="lg:hidden p-1 text-slate-300 hover:text-white rounded">
+                <i data-lucide="x" aria-hidden="true" class="w-5 h-5"></i>
               </button>
             </div>
 
-            <nav class="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+            <nav aria-label="Main Navigation" class="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
               ${navItems.map(item => {
           const active = state.activeTab === item.id;
           return `
                   <button onclick="window.switchTab('${item.id}')"
-                    class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition ${active
+                    class="w-full min-h-[42px] flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition ${active
               ? 'bg-slate-800 text-white shadow-xs border border-slate-700'
-              : 'text-slate-300 hover:bg-slate-800/60 hover:text-white'}">
-                    <i data-lucide="${item.icon}" class="w-4 h-4 shrink-0"></i>
+              : 'text-slate-200 hover:bg-slate-800/60 hover:text-white'}">
+                    <i data-lucide="${item.icon}" aria-hidden="true" class="w-4 h-4 shrink-0"></i>
                     <span>${esc(item.label)}</span>
                   </button>
                 `;
@@ -4843,12 +4987,14 @@ function doGet(e) {
 
             <div class="p-4 border-t border-slate-800 bg-slate-950/40">
               <div class="text-xs font-semibold text-white truncate">${esc(state.session.name)}</div>
-              <div class="text-[11px] text-slate-400 truncate mt-0.5">${esc(state.session.department)}${state.session.year ? ' • ' + esc(state.session.year) : ''}</div>
-              <button onclick="window.logout()" class="mt-3 w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-stone-200 transition">
-                <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Sign Out
+              <div class="text-[11px] text-slate-300 truncate mt-0.5">${esc(state.session.department)}${state.session.year ? ' • ' + esc(state.session.year) : ''}</div>
+              <button onclick="window.logout()" class="mt-3 w-full min-h-[40px] flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-stone-100 transition">
+                <i data-lucide="log-out" aria-hidden="true" class="w-3.5 h-3.5"></i> Sign Out
               </button>
-              <div class="mt-2.5 flex items-center justify-between text-[11px] text-slate-400">
-                <button type="button" onclick="window.openPrivacyPolicyModal()" class="hover:text-white hover:underline">Privacy Policy</button>
+              <div class="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-slate-300">
+                <a href="./privacy.html" class="hover:text-white hover:underline">Privacy</a>
+                <a href="./terms.html" class="hover:text-white hover:underline">Terms</a>
+                <button type="button" onclick="window.openCookieSettingsBanner()" class="hover:text-white hover:underline">Cookies</button>
                 <button type="button" onclick="window.openDataDeleteRequestModal()" class="hover:text-red-300 hover:underline">Delete Data</button>
               </div>
             </div>
@@ -4857,20 +5003,20 @@ function doGet(e) {
           <!-- Main Content Area -->
           <div class="flex-1 flex flex-col min-w-0">
             <header class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-stone-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
-              <div class="flex items-center gap-3">
-                <button onclick="window.toggleMobileSidebar(true)" class="lg:hidden p-1.5 rounded-lg border border-stone-200 text-slate-700 hover:bg-stone-100">
-                  <i data-lucide="menu" class="w-5 h-5"></i>
+              <div class="flex items-center gap-3 min-w-0">
+                <button type="button" aria-label="Open navigation menu" onclick="window.toggleMobileSidebar(true)" class="lg:hidden p-2 rounded-lg border border-stone-300 text-slate-700 hover:bg-stone-100">
+                  <i data-lucide="menu" aria-hidden="true" class="w-5 h-5"></i>
                 </button>
-                <div>
-                  <h1 class="text-base sm:text-lg font-bold text-slate-900">${esc(activeTitle)}</h1>
+                <div class="min-w-0">
+                  <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">${esc(activeTitle)}</h1>
                 </div>
               </div>
 
-              <div class="flex items-center gap-2.5">
+              <div class="flex items-center gap-2.5 shrink-0">
                 <div id="header-sync-badge"></div>
                 ${role !== 'student' ? `
-                  <button onclick="window.manualFullSync()" title="Sync with Google Sheets" class="p-2 rounded-lg border border-stone-200 text-slate-600 hover:bg-stone-100 hover:text-slate-900">
-                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                  <button type="button" aria-label="Sync with Google Sheets" onclick="window.manualFullSync()" title="Sync with Google Sheets" class="p-2 rounded-lg border border-stone-300 text-slate-700 hover:bg-stone-100 hover:text-slate-900">
+                    <i data-lucide="refresh-cw" aria-hidden="true" class="w-4 h-4"></i>
                   </button>
                 ` : ''}
               </div>
@@ -4932,17 +5078,25 @@ function doGet(e) {
         const roleInput = document.getElementById('login-role');
         const idLabel = document.getElementById('login-id-label');
         const idInput = document.getElementById('login-identifier');
+        const pwInput = document.getElementById('login-password');
+        const botInput = document.getElementById('login-bot-ans');
         const pills = document.querySelectorAll('.role-pill');
+
+        idInput?.addEventListener('input', () => clearFieldError('login-identifier', 'login-identifier-error'));
+        pwInput?.addEventListener('input', () => clearFieldError('login-password', 'login-password-error'));
+        botInput?.addEventListener('input', () => clearFieldError('login-bot-ans', 'login-bot-error'));
 
         pills.forEach(btn => {
           btn.addEventListener('click', () => {
             const role = btn.dataset.role;
             roleInput.value = role;
+            clearFieldError('login-identifier', 'login-identifier-error');
             pills.forEach(p => {
               const active = p.dataset.role === role;
-              p.className = `role-pill flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-lg border text-xs font-medium transition ${active
+              p.setAttribute('aria-pressed', active ? 'true' : 'false');
+              p.className = `role-pill min-h-[44px] flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-lg border text-xs font-medium transition ${active
                 ? 'bg-slate-800 text-white border-slate-800'
-                : 'bg-stone-50 text-slate-700 border-stone-200 hover:bg-stone-100'}`;
+                : 'bg-stone-50 text-slate-700 border-stone-300 hover:bg-stone-100'}`;
             });
             const forgotBtn = document.getElementById('admin-forgot-pw-btn');
             if (forgotBtn) {
@@ -4962,9 +5116,10 @@ function doGet(e) {
         forgotBtn?.addEventListener('click', openAdminForgotPasswordModal);
 
         const pwBtn = document.getElementById('toggle-pw-btn');
-        const pwInput = document.getElementById('login-password');
         pwBtn?.addEventListener('click', () => {
-          pwInput.type = pwInput.type === 'password' ? 'text' : 'password';
+          const isHidden = pwInput.type === 'password';
+          pwInput.type = isHidden ? 'text' : 'password';
+          pwBtn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
         });
       }
 
@@ -4976,6 +5131,9 @@ function doGet(e) {
         state.mobileSidebarOpen = false;
         destroyAllCharts();
         render();
+        if (window.EduPulseAnalytics) {
+          window.EduPulseAnalytics.track('tab_view', { tab: tabId });
+        }
       };
 
       window.toggleMobileSidebar = (open) => {
@@ -5064,6 +5222,14 @@ function doGet(e) {
         }
         const scriptUrl = document.getElementById('cfg-apps-script-url')?.value.trim() || DEFAULT_APPS_SCRIPT_URL;
         const sheetUrl = document.getElementById('cfg-sheet-url')?.value.trim() || '';
+        if (scriptUrl && !isValidHttpsUrl(scriptUrl)) {
+          showToast('Apps Script Web App URL must be a valid https:// URL.', 'error');
+          return;
+        }
+        if (sheetUrl && !isValidHttpsUrl(sheetUrl)) {
+          showToast('Google Spreadsheet URL must be a valid https:// URL.', 'error');
+          return;
+        }
         state.settings.appsScriptUrl = scriptUrl;
         state.settings.googleSheetUrl = sheetUrl;
         saveCollection('settings');
@@ -5119,9 +5285,9 @@ function doGet(e) {
           subtitle: 'Manage local browser storage or submit an erasure request',
           maxWidth: 'max-w-md',
           bodyHtml: `
-            <div class="space-y-3 text-xs text-slate-600 leading-relaxed">
+            <div class="space-y-3 text-xs text-slate-700 leading-relaxed">
               <p>${isLogged && state.session.role === 'student'
-              ? 'To permanently remove your college record from the institutional Google Sheet, submit a deletion request below or contact the College Administrator (' + esc(LOCKED_ADMIN.email) + '). You can also clear your local browser cache immediately.'
+              ? 'To permanently remove your college record from the institutional Google Sheet, submit a deletion request below or contact your College Administrator. You can also clear your local browser cache immediately.'
               : 'You can clear all cached EduPulse data stored in this browser, or submit a data erasure audit entry to the institutional log.'}</p>
             </div>
           `,
@@ -5144,7 +5310,7 @@ function doGet(e) {
           reqBtn.onclick = () => {
             logAuditEvent('DATA_DELETE_REQUEST', state.session?.userId || '', `Account/data deletion requested by ${state.session?.name} (${state.session?.role})`);
             closeModal();
-            showToast(`Deletion request logged. Contact Admin (${LOCKED_ADMIN.email}) to complete sheet removal.`, 'info');
+            showToast('Deletion request logged. Contact your College Administrator to complete sheet removal.', 'info');
           };
         }
       };
@@ -5159,12 +5325,119 @@ function doGet(e) {
       };
 
       // =========================================================================
-      // 14. INITIALIZATION & PAGE-LOAD GET SYNC
+      // 14. COOKIE CONSENT BANNER & CONSENT-GATED ANALYTICS
+      // =========================================================================
+      const EduPulseAnalytics = {
+        initialized: false,
+        getConsent() {
+          try {
+            return localStorage.getItem(STORAGE_KEYS.cookieConsent) || '';
+          } catch (_) {
+            return '';
+          }
+        },
+        getMeasurementId() {
+          const meta = document.querySelector('meta[name="ga-measurement-id"]');
+          return (meta?.getAttribute('content') || '').trim();
+        },
+        initIfConsented() {
+          if (this.getConsent() !== 'accepted') return;
+          if (!this.initialized) {
+            this.initialized = true;
+            const gaId = this.getMeasurementId();
+            if (gaId && /^G-[A-Z0-9]+$/i.test(gaId) && !document.getElementById('ga4-gtag-script')) {
+              window.dataLayer = window.dataLayer || [];
+              window.gtag = function () { window.dataLayer.push(arguments); };
+              window.gtag('js', new Date());
+              window.gtag('config', gaId, { anonymize_ip: true });
+              const s = document.createElement('script');
+              s.id = 'ga4-gtag-script';
+              s.async = true;
+              s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(gaId)}`;
+              document.head.appendChild(s);
+            }
+          }
+          this.track('page_view', { path: window.location.pathname });
+        },
+        track(eventName, params = {}) {
+          if (this.getConsent() !== 'accepted') return;
+          try {
+            if (typeof window.gtag === 'function') {
+              window.gtag('event', eventName, params);
+            }
+            const raw = localStorage.getItem(STORAGE_KEYS.analyticsStats);
+            const stats = raw ? JSON.parse(raw) : { events: {} };
+            stats.events[eventName] = (stats.events[eventName] || 0) + 1;
+            stats.lastEventAt = new Date().toISOString();
+            localStorage.setItem(STORAGE_KEYS.analyticsStats, JSON.stringify(stats));
+          } catch (_) { }
+        }
+      };
+      window.EduPulseAnalytics = EduPulseAnalytics;
+
+      function renderCookieConsentBanner(forceShow = false) {
+        const root = document.getElementById('cookie-consent-root');
+        if (!root) return;
+        const consent = EduPulseAnalytics.getConsent();
+        if (consent && !forceShow) {
+          root.innerHTML = '';
+          return;
+        }
+        root.innerHTML = `
+          <aside role="dialog" aria-label="Cookie and storage consent"
+            class="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-md z-[85] bg-slate-900 text-stone-100 border border-slate-700 rounded-2xl shadow-2xl p-4 sm:p-5 fade-in">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h2 class="text-sm font-bold text-white">Cookies &amp; Privacy Preferences</h2>
+                <p class="text-xs text-slate-200 mt-1 leading-relaxed">
+                  EduPulse uses essential storage for secure login sessions and offline portal sync. Optional analytics help us improve portal reliability.
+                  <a href="./privacy.html" class="underline text-sky-300 hover:text-sky-200">Privacy Policy</a>
+                </p>
+              </div>
+            </div>
+            <div class="mt-3.5 flex flex-wrap items-center justify-end gap-2">
+              <button type="button" onclick="window.setCookieConsent('essential')"
+                class="px-3.5 py-2 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-stone-100 border border-slate-600 rounded-lg transition">
+                Essential Only
+              </button>
+              <button type="button" onclick="window.setCookieConsent('accepted')"
+                class="px-4 py-2 text-xs font-semibold bg-white hover:bg-stone-100 text-slate-900 rounded-lg transition">
+                Accept All
+              </button>
+            </div>
+          </aside>
+        `;
+      }
+
+      window.setCookieConsent = (choice) => {
+        try {
+          localStorage.setItem(STORAGE_KEYS.cookieConsent, choice);
+          if (choice !== 'accepted') {
+            localStorage.removeItem(STORAGE_KEYS.analyticsStats);
+          }
+        } catch (_) { }
+        renderCookieConsentBanner(false);
+        if (choice === 'accepted') {
+          EduPulseAnalytics.initIfConsented();
+          showToast('Cookie & analytics preferences saved.', 'success');
+        } else {
+          showToast('Essential storage only enabled.', 'info');
+        }
+      };
+
+      window.openCookieSettingsBanner = () => {
+        renderCookieConsentBanner(true);
+      };
+
+      // =========================================================================
+      // 15. INITIALIZATION & PAGE-LOAD GET SYNC
       // =========================================================================
       async function init() {
         try {
           loadState();
           render();
+          renderCookieConsentBanner(false);
+          EduPulseAnalytics.initIfConsented();
           if (isAppsScriptConfigured() && state.session?.token) {
             const pulled = await pullFromAppsScript(true);
             if (pulled) render();
