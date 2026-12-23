@@ -161,6 +161,7 @@
 
       const STORAGE_KEYS = {
         students: 'edupulse_students_v1',
+        faculty: 'edupulse_faculty_v1',
         timetable: 'edupulse_timetable_v1',
         attendance: 'edupulse_attendance_v1',
         settings: 'edupulse_settings_v1',
@@ -288,7 +289,10 @@
           tyStudents.forEach((sid, idx) => addRec(lec.id, sid, lec.s[idx], lec.d));
         });
 
-        return { students, timetable, attendance };
+        // No pre-seeded faculty accounts: Admin must explicitly add Faculty & Subjects before faculty can log in.
+        const faculty = [];
+
+        return { students, faculty, timetable, attendance };
       }
 
       // =========================================================================
@@ -296,6 +300,7 @@
       // =========================================================================
       const state = {
         students: [],
+        faculty: [],
         timetable: [],
         attendance: [],
         auditLogs: [],
@@ -317,6 +322,8 @@
           studentSearch: '',
           studentDept: 'BSc IT',
           studentYear: 'All',
+          facultySearch: '',
+          facultyDept: 'All',
 
           defaulterWeek: 'All',
           defaulterYear: 'All',
@@ -351,6 +358,7 @@
         const seed = createSeedData();
         try {
           const sStudents = localStorage.getItem(STORAGE_KEYS.students);
+          const sFaculty = localStorage.getItem(STORAGE_KEYS.faculty);
           const sTimetable = localStorage.getItem(STORAGE_KEYS.timetable);
           const sAttendance = localStorage.getItem(STORAGE_KEYS.attendance);
           const sAuditLogs = localStorage.getItem(STORAGE_KEYS.auditLogs);
@@ -364,7 +372,9 @@
           const parsedSettings = sSettings ? JSON.parse(sSettings) : null;
           const parsedSession = sSession ? JSON.parse(sSession) : null;
 
+          const parsedFaculty = sFaculty ? JSON.parse(sFaculty) : null;
           state.students = Array.isArray(parsedStudents) ? parsedStudents : seed.students;
+          state.faculty = sanitizeFacultyArray(Array.isArray(parsedFaculty) ? parsedFaculty : seed.faculty);
           state.timetable = Array.isArray(parsedTimetable) ? parsedTimetable : seed.timetable;
           state.attendance = Array.isArray(parsedAttendance) ? parsedAttendance : seed.attendance;
           state.auditLogs = Array.isArray(parsedAuditLogs) ? parsedAuditLogs.slice(0, 300) : [];
@@ -376,11 +386,13 @@
           state.session = (parsedSession && typeof parsedSession === 'object' && parsedSession.role) ? parsedSession : null;
 
           if (!Array.isArray(parsedStudents)) saveCollection('students');
+          if (!Array.isArray(parsedFaculty)) saveCollection('faculty');
           if (!Array.isArray(parsedTimetable)) saveCollection('timetable');
           if (!Array.isArray(parsedAttendance)) saveCollection('attendance');
           if (!parsedSettings) saveCollection('settings');
         } catch (e) {
           state.students = seed.students;
+          state.faculty = sanitizeFacultyArray(seed.faculty);
           state.timetable = seed.timetable;
           state.attendance = seed.attendance;
         }
@@ -431,6 +443,8 @@
             };
           });
 
+        state.faculty = sanitizeFacultyArray(state.faculty);
+
         state.timetable = (Array.isArray(state.timetable) ? state.timetable : [])
           .filter(l => l && typeof l === 'object')
           .map(l => {
@@ -439,6 +453,7 @@
             return {
               id: String(l.id || generateId('LEC')),
               subject: String(l.subject || l.subjectName || '').trim(),
+              facultyId: String(l.facultyId || '').trim(),
               facultyName: String(l.facultyName || '').trim(),
               classroom: String(l.classroom || '').trim(),
               department: String(l.department || 'BSc IT'),
@@ -457,6 +472,9 @@
             id: String(a.id || generateId('ATT')),
             lectureId: String(a.lectureId || ''),
             studentId: String(a.studentId || ''),
+            rollNo: String(a.rollNo || '').trim(),
+            subject: String(a.subject || '').trim(),
+            date: String(a.date || '').trim(),
             status: a.status === 'Absent' ? 'Absent' : 'Present',
             markedBy: String(a.markedBy || ''),
             markedAt: String(a.markedAt || '')
@@ -473,14 +491,16 @@
 
       function saveAllData(triggerSync = true) {
         saveCollection('students');
+        saveCollection('faculty');
         saveCollection('timetable');
         saveCollection('attendance');
         saveCollection('auditLogs');
-        if (triggerSync) {
+        if (triggerSync && state.session?.role !== 'student') {
           state.settings.pendingSync = true;
           saveCollection('settings');
-          pushToAppsScript(true);
+          return pushToAppsScript(true);
         }
+        return Promise.resolve(true);
       }
 
       function logAuditEvent(action, targetId = '', summary = '') {
@@ -589,11 +609,59 @@
         return /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
       }
 
+      function normalizeFacultySubjects(input) {
+        const rawList = Array.isArray(input)
+          ? input
+          : String(input || '').split(/[,;\n]+/);
+        const seen = new Set();
+        const result = [];
+        rawList.forEach(item => {
+          const clean = String(item || '').trim().replace(/\s+/g, ' ');
+          if (!clean) return;
+          const key = clean.toLowerCase();
+          if (seen.has(key)) return;
+          seen.add(key);
+          result.push(clean);
+        });
+        return result;
+      }
+
+      function sanitizeFacultyArray(list) {
+        if (!Array.isArray(list)) return [];
+        const seenIds = new Set();
+        return list.map((raw, idx) => {
+          const rawId = String(raw?.id || '').trim() || ('FAC-' + String(idx + 1).padStart(2, '0'));
+          let id = rawId;
+          while (seenIds.has(id)) id = rawId + '-' + (seenIds.size + 1);
+          seenIds.add(id);
+          const rawHash = String(raw?.passwordHash || '').trim().replace(/^sha256:/i, '');
+          const rawPw = String(raw?.password || '');
+          const hashFromPw = /^sha256:[a-f0-9]{64}$/i.test(rawPw) ? rawPw.slice(7) : '';
+          return {
+            id,
+            name: String(raw?.name || 'Faculty Member').trim() || 'Faculty Member',
+            email: String(raw?.email || '').trim().toLowerCase(),
+            password: '••••••••',
+            passwordHash: /^[a-f0-9]{64}$/i.test(rawHash) ? rawHash.toLowerCase() : hashFromPw.toLowerCase(),
+            department: String(raw?.department || 'BSc IT').trim() || 'BSc IT',
+            subjects: normalizeFacultySubjects(raw?.subjects)
+          };
+        });
+      }
+
       function isLectureOwnedByCurrentFaculty(lec) {
         if (!lec || !state.session) return false;
         if (state.session.role === 'admin') return true;
         if (state.session.role === 'faculty') {
-          return String(lec.facultyName || '').trim().toLowerCase() === String(state.session.name || '').trim().toLowerCase();
+          const norm = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          const lecFacId = norm(lec.facultyId);
+          const sessId = norm(state.session.userId);
+          if (sessId && lecFacId && lecFacId === sessId) return true;
+          const lecName = norm(lec.facultyName);
+          if (!lecName) return false;
+          if (lecName === norm(state.session.name)) return true;
+          if (state.session.email && lecName === norm(state.session.email)) return true;
+          if (sessId && lecName === sessId) return true;
         }
         return false;
       }
@@ -650,6 +718,20 @@
           if (yearFilter !== 'All' && l.year !== yearFilter && l.year !== 'All Years') return;
           if (deptFilter !== 'All' && l.department !== deptFilter) return;
           if (l.subject) set.add(l.subject);
+        });
+        return Array.from(set).sort();
+      }
+
+      function getAllConfiguredSubjects(deptFilter = 'All') {
+        const set = new Set();
+        (Array.isArray(state.faculty) ? state.faculty : []).forEach(f => {
+          if (deptFilter !== 'All' && f.department && f.department !== deptFilter) return;
+          normalizeFacultySubjects(f.subjects).forEach(sub => set.add(sub));
+        });
+        state.timetable.forEach(l => {
+          if (deptFilter !== 'All' && l.department && l.department !== deptFilter) return;
+          const clean = String(l.subject || '').trim();
+          if (clean) set.add(clean);
         });
         return Array.from(set).sort();
       }
@@ -723,16 +805,42 @@
         return true;
       }
 
+      function getCurrentStudentRecord() {
+        if (!state.session || state.session.role !== 'student') return null;
+        const uid = String(state.session.userId || '').trim();
+        const uRoll = String(state.session.rollNo || '').trim().toLowerCase();
+        return (
+          state.students.find(s => String(s.id || '').trim() === uid) ||
+          (uRoll ? state.students.find(s => String(s.rollNo || '').trim().toLowerCase() === uRoll) : null) ||
+          {
+            id: uid,
+            rollNo: state.session.rollNo || '',
+            name: state.session.name || 'Student',
+            email: state.session.email || '',
+            department: state.session.department || 'BSc IT',
+            year: state.session.year || 'First Year',
+            division: state.session.division || 'A'
+          }
+        );
+      }
+
       function computeStudentMetrics(student, options = {}) {
         const { weekKey = 'All', subjectFilter = 'All' } = options;
         const lectureMap = new Map(state.timetable.map(l => [l.id, l]));
+        const stuId = String(student?.id || '').trim();
+        const stuRoll = String(student?.rollNo || '').trim().toLowerCase();
 
         const relevantRecords = state.attendance.filter(rec => {
-          if (rec.studentId !== student.id) return false;
+          const recStuId = String(rec.studentId || '').trim();
+          const recRoll = String(rec.rollNo || '').trim().toLowerCase();
+          const matchesStudent = (stuId && recStuId === stuId) || (stuRoll && recRoll && recRoll === stuRoll);
+          if (!matchesStudent) return false;
           const lec = lectureMap.get(rec.lectureId);
-          if (!lec) return false;
-          if (weekKey !== 'All' && getWeekStartDate(lec.date) !== weekKey) return false;
-          if (subjectFilter !== 'All' && lec.subject !== subjectFilter) return false;
+          const subj = (lec && lec.subject) || String(rec.subject || '').trim();
+          const lecDate = (lec && lec.date) || String(rec.date || '').trim();
+          if (!lec && !subj) return false;
+          if (weekKey !== 'All' && (!lecDate || getWeekStartDate(lecDate) !== weekKey)) return false;
+          if (subjectFilter !== 'All' && subj !== subjectFilter) return false;
           return true;
         });
 
@@ -741,7 +849,7 @@
 
         relevantRecords.forEach(rec => {
           const lec = lectureMap.get(rec.lectureId);
-          const subj = lec ? lec.subject : 'Unknown';
+          const subj = (lec && lec.subject) || String(rec.subject || '').trim() || 'Lecture';
           if (!subjectStats[subj]) subjectStats[subj] = { subject: subj, present: 0, total: 0 };
           subjectStats[subj].total += 1;
           if (rec.status === 'Present') {
@@ -921,9 +1029,20 @@
             year: s.year,
             division: s.division
           })),
+          faculty: state.session?.role === 'admin'
+            ? state.faculty.map(f => ({
+                id: f.id,
+                name: f.name,
+                email: f.email,
+                password: f.passwordHash ? `sha256:${f.passwordHash}` : '••••••••',
+                department: f.department,
+                subjects: normalizeFacultySubjects(f.subjects).join(', ')
+              }))
+            : [],
           timetable: state.timetable.map(l => ({
             id: l.id,
             subject: l.subject,
+            facultyId: l.facultyId || '',
             facultyName: l.facultyName,
             classroom: l.classroom,
             department: l.department,
@@ -958,6 +1077,9 @@
       let pendingPushPromise = null;
 
       async function pushToAppsScript(silent = false) {
+        if (state.session?.role === 'student') {
+          return false;
+        }
         if (!isAppsScriptConfigured()) {
           state.settings.lastSyncStatus = 'Apps Script URL not configured (local mode)';
           saveCollection('settings');
@@ -1031,7 +1153,7 @@
       async function pullFromAppsScript(silent = true) {
         if (!isAppsScriptConfigured()) return false;
         if (!state.session?.token) return false;
-        if (state.settings.pendingSync) {
+        if (state.settings.pendingSync && state.session?.role !== 'student') {
           const pushedOk = await pushToAppsScript(true);
           if (!pushedOk) return false;
         }
@@ -1076,28 +1198,59 @@
               }));
               saveCollection('students');
             }
-            if (Array.isArray(data.timetable) && data.timetable.length > 0) {
-              state.timetable = data.timetable.map(l => ({
-                id: String(l.id || generateId('LEC')),
-                subject: String(l.subject || '').trim(),
-                facultyName: String(l.facultyName || '').trim(),
-                classroom: String(l.classroom || '').trim(),
-                department: String(l.department || 'BSc IT'),
-                year: String(l.year || 'First Year'),
-                date: String(l.date || ''),
-                startTime: String(l.startTime || ''),
-                endTime: String(l.endTime || ''),
-                durationHours: Number(l.durationHours) || calculateDurationHours(l.startTime, l.endTime),
-                createdBy: String(l.createdBy || '')
-              }));
-              saveCollection('timetable');
+            if (Array.isArray(data.faculty) && state.session?.role !== 'student') {
+              const existingFacHashMap = new Map(state.faculty.map(f => [f.id, f.passwordHash]));
+              state.faculty = sanitizeFacultyArray(data.faculty.map(f => ({
+                id: String(f.id || generateId('FAC')),
+                name: String(f.name || '').trim(),
+                email: String(f.email || '').trim().toLowerCase(),
+                password: '••••••••',
+                passwordHash: existingFacHashMap.get(String(f.id || '')) || '',
+                department: String(f.department || 'BSc IT'),
+                subjects: normalizeFacultySubjects(f.subjects)
+              })));
+              saveCollection('faculty');
+              if (state.session?.role === 'faculty' && state.faculty.length > 0) {
+                const me = state.faculty[0];
+                state.session.userId = me.id;
+                state.session.name = me.name;
+                state.session.email = me.email;
+                state.session.department = me.department;
+                state.session.subjects = normalizeFacultySubjects(me.subjects);
+                saveCollection('session');
+              }
             }
             const hasAnyRemoteData = (data.students && data.students.length > 0) || (data.timetable && data.timetable.length > 0) || (data.attendance && data.attendance.length > 0);
+            if (Array.isArray(data.timetable) && (data.timetable.length > 0 || hasAnyRemoteData)) {
+              const facByName = new Map(state.faculty.map(f => [String(f.name || '').trim().toLowerCase(), f]));
+              state.timetable = data.timetable.map(l => {
+                const fName = String(l.facultyName || '').trim();
+                const matchedFac = facByName.get(fName.toLowerCase());
+                return {
+                  id: String(l.id || generateId('LEC')),
+                  subject: String(l.subject || '').trim(),
+                  facultyId: String(l.facultyId || (matchedFac ? matchedFac.id : '')),
+                  facultyName: fName,
+                  classroom: String(l.classroom || '').trim(),
+                  department: String(l.department || 'BSc IT'),
+                  year: String(l.year || 'First Year'),
+                  date: String(l.date || ''),
+                  startTime: String(l.startTime || ''),
+                  endTime: String(l.endTime || ''),
+                  durationHours: Number(l.durationHours) || calculateDurationHours(l.startTime, l.endTime),
+                  createdBy: String(l.createdBy || '')
+                };
+              });
+              saveCollection('timetable');
+            }
             if (hasAnyRemoteData && Array.isArray(data.attendance)) {
               state.attendance = data.attendance.map(a => ({
                 id: String(a.id || generateId('ATT')),
                 lectureId: String(a.lectureId || ''),
                 studentId: String(a.studentId || ''),
+                rollNo: String(a.rollNo || '').trim(),
+                subject: String(a.subject || '').trim(),
+                date: String(a.date || '').trim(),
                 status: a.status === 'Absent' ? 'Absent' : 'Present',
                 markedBy: String(a.markedBy || ''),
                 markedAt: String(a.markedAt || '')
@@ -1176,6 +1329,18 @@
         downloadCSV('EduPulse_Students.csv', headers, rows);
       }
 
+      function exportFacultyCSV() {
+        if (state.session?.role !== 'admin') {
+          showToast('Only College Administrator can export Faculty directory.', 'error');
+          return;
+        }
+        const headers = ['ID', 'Name', 'Email', 'Password', 'Department', 'Subjects'];
+        const rows = state.faculty.map(f => [
+          f.id, f.name, f.email, '••••••••', f.department, normalizeFacultySubjects(f.subjects).join(', ')
+        ]);
+        downloadCSV('EduPulse_Faculty.csv', headers, rows);
+      }
+
       function exportTimetableCSV() {
         const headers = ['ID', 'Subject Name', 'Faculty Name', 'Classroom', 'Department', 'Year', 'Lecture Date', 'Start Time', 'End Time', 'Duration (hrs)', 'Created By'];
         const list = state.session?.role === 'faculty' ? state.timetable.filter(l => isLectureOwnedByCurrentFaculty(l)) : state.timetable;
@@ -1228,6 +1393,10 @@
           ID: s.id, 'Roll No': s.rollNo, Name: s.name, Email: s.email,
           Password: '••••••••', Department: s.department, Year: s.year, Division: s.division
         }));
+        const facRows = state.faculty.map(f => sanitizeRowObj({
+          ID: f.id, Name: f.name, Email: f.email, Password: '••••••••',
+          Department: f.department, Subjects: normalizeFacultySubjects(f.subjects).join(', ')
+        }));
         const lecMap = new Map(state.timetable.map(l => [l.id, l]));
         const stuMap = new Map(state.students.map(s => [s.id, s]));
         const attRows = state.attendance.map(a => {
@@ -1249,12 +1418,15 @@
         const defRows = buildDefaultersExportRows().map(sanitizeRowObj);
 
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(stuRows), 'Students');
+        if (state.session?.role === 'admin') {
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(facRows), 'Faculty');
+        }
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(attRows), 'Attendance');
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ttRows), 'Timetable');
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(defRows), 'Defaulters');
 
         XLSX.writeFile(wb, `EduPulse_College_ERP_${new Date().toISOString().slice(0, 10)}.xlsx`);
-        showToast('Exported 4-sheet Excel workbook (Students, Attendance, Timetable, Defaulters).', 'success');
+        showToast(`Exported ${wb.SheetNames.length}-sheet Excel workbook (${wb.SheetNames.join(', ')}).`, 'success');
       }
 
       function downloadStudentTemplateXLSX() {
@@ -1699,26 +1871,60 @@
       const APPS_SCRIPT_CODE = String.raw`/**
  * EduPulse Smart College Attendance ERP — Hardened Google Apps Script (Two-Way Sync + Server Auth)
  * Paste this entire code into Extensions -> Apps Script in your Google Sheet.
- * IMPORTANT: Run setupServerCredentials(adminEmail, adminPassword, facultyEmail, facultyPassword)
- * once in the Apps Script editor to store credentials securely in ScriptProperties.
+ * IMPORTANT: Run setupServerCredentials(adminEmail, adminPassword) once in the Apps Script
+ * editor to store Admin credentials securely in ScriptProperties.
+ * Faculty accounts are strictly managed by the College Administrator in the portal ("Faculty" sheet).
  */
 
 function getServerCredentials() {
   var props = PropertiesService.getScriptProperties();
   return {
     adminEmail: String(props.getProperty('ADMIN_EMAIL') || '').trim().toLowerCase(),
-    adminPwHash: String(props.getProperty('ADMIN_PASSWORD_HASH') || '').trim(),
-    facultyEmail: String(props.getProperty('FACULTY_EMAIL') || '').trim().toLowerCase(),
-    facultyPwHash: String(props.getProperty('FACULTY_PASSWORD_HASH') || '').trim()
+    adminPwHash: String(props.getProperty('ADMIN_PASSWORD_HASH') || '').trim()
   };
 }
 
-function setupServerCredentials(adminEmail, adminPassword, facultyEmail, facultyPassword) {
+function setupServerCredentials(adminEmail, adminPassword, _unusedFacEmail, _unusedFacPassword) {
+  if (!adminEmail && !adminPassword) {
+    throw new Error('Pass adminEmail and adminPassword to setupServerCredentials(adminEmail, adminPassword) via a runner function.');
+  }
   var props = PropertiesService.getScriptProperties();
   if (adminEmail) props.setProperty('ADMIN_EMAIL', String(adminEmail).trim().toLowerCase());
   if (adminPassword) props.setProperty('ADMIN_PASSWORD_HASH', sha256HexServer(adminPassword));
-  if (facultyEmail) props.setProperty('FACULTY_EMAIL', String(facultyEmail).trim().toLowerCase());
-  if (facultyPassword) props.setProperty('FACULTY_PASSWORD_HASH', sha256HexServer(facultyPassword));
+  // Remove legacy ScriptProperties faculty credentials; Faculty login is strictly controlled by Admin via the Faculty sheet.
+  props.deleteProperty('FACULTY_EMAIL');
+  props.deleteProperty('FACULTY_PASSWORD_HASH');
+}
+
+function normalizeNameServer(val) {
+  return String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function findActiveFacultyInSheet(ss, email, userId) {
+  var list = readSheetObjects(ss, 'Faculty', function(r) {
+    return { id: r[0], name: r[1], email: r[2], pw: r[3], department: r[4], subjects: r[5] };
+  });
+  var targetEmail = String(email || '').trim().toLowerCase();
+  var targetId = String(userId || '').trim().toLowerCase();
+  for (var i = 0; i < list.length; i++) {
+    var f = list[i];
+    if ((targetEmail && String(f.email || '').trim().toLowerCase() === targetEmail) || (targetId && String(f.id || '').trim().toLowerCase() === targetId)) {
+      return f;
+    }
+  }
+  return null;
+}
+
+function isLectureOwnedByFacultyServer(lec, session) {
+  var lecFacId = normalizeNameServer(lec && lec.facultyId);
+  var sessId = normalizeNameServer(session && session.userId);
+  if (lecFacId && sessId && lecFacId === sessId) return true;
+  var lecName = normalizeNameServer(lec && lec.facultyName);
+  if (!lecName) return false;
+  if (lecName === normalizeNameServer(session && session.name)) return true;
+  if (session && session.email && lecName === normalizeNameServer(session.email)) return true;
+  if (sessId && lecName === sessId) return true;
+  return false;
 }
 
 function testMailAuth() {
@@ -1877,12 +2083,47 @@ function doPost(e) {
       var creds = getServerCredentials();
 
       if (role === 'admin') {
-        if (creds.adminEmail && creds.adminPwHash && iden === creds.adminEmail && pwHash === creds.adminPwHash) {
+        if (!creds.adminEmail || !creds.adminPwHash) {
+          return jsonResp({ ok: false, error: 'Admin credentials not configured in Apps Script. Run setupServerCredentials(...) first.' });
+        }
+        if (iden === creds.adminEmail && pwHash === creds.adminPwHash) {
           session = { role: 'admin', userId: 'ADMIN-01', name: 'College Administrator', email: creds.adminEmail, department: 'Administration' };
         }
       } else if (role === 'faculty') {
-        if (creds.facultyEmail && creds.facultyPwHash && iden === creds.facultyEmail && pwHash === creds.facultyPwHash) {
-          session = { role: 'faculty', userId: 'FAC-01', name: 'Faculty Member', email: creds.facultyEmail, department: 'BSc IT' };
+        var ssFac = SpreadsheetApp.getActiveSpreadsheet();
+        var facultyRaw = readSheetObjects(ssFac, 'Faculty', function(r) {
+          return { id: r[0], name: r[1], email: r[2], pw: r[3], department: r[4], subjects: r[5] };
+        });
+        if (!facultyRaw.length) {
+          return jsonResp({ ok: false, error: 'Faculty login is locked until Admin adds faculty. Ask College Administrator to add your account first.' });
+        }
+        var matchedFacRecord = null;
+        for (var fi = 0; fi < facultyRaw.length; fi++) {
+          var fEmail = String(facultyRaw[fi].email || '').trim().toLowerCase();
+          var fCodeId = String(facultyRaw[fi].id || '').trim().toLowerCase();
+          if ((fEmail && fEmail === iden) || (fCodeId && fCodeId === iden)) {
+            matchedFacRecord = facultyRaw[fi];
+            break;
+          }
+        }
+        if (matchedFacRecord) {
+          var facStored = String(matchedFacRecord.pw || '').trim();
+          if (!facStored || facStored === '••••••••') {
+            return jsonResp({ ok: false, error: 'Password not set for this faculty account. Ask College Administrator to set your password in Faculty & Subjects.' });
+          }
+          if (facStored === ('sha256:' + pwHash) || facStored === pw || facStored === pw.trim()) {
+            var facSubs = matchedFacRecord.subjects
+              ? String(matchedFacRecord.subjects).split(',').map(function(x) { return x.trim(); }).filter(Boolean)
+              : [];
+            session = {
+              role: 'faculty',
+              userId: matchedFacRecord.id,
+              name: matchedFacRecord.name,
+              email: matchedFacRecord.email,
+              department: matchedFacRecord.department || 'BSc IT',
+              subjects: facSubs
+            };
+          }
         }
       } else if (role === 'student') {
         var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1893,7 +2134,7 @@ function doPost(e) {
           var s = studentsRaw[i];
           if (String(s.rollNo).trim().toLowerCase() === iden || String(s.email).trim().toLowerCase() === iden) {
             var stored = String(s.pw || '').trim();
-            if (stored === ('sha256:' + pwHash) || stored === pw || stored === pw.trim()) {
+            if (stored && stored !== '••••••••' && (stored === ('sha256:' + pwHash) || stored === pw || stored === pw.trim())) {
               session = {
                 role: 'student',
                 userId: s.id,
@@ -1912,7 +2153,12 @@ function doPost(e) {
 
       if (!session) {
         cache.put(rlKey, String(rlCount + 1), 60);
-        return jsonResp({ ok: false, error: 'Invalid credentials.' });
+        return jsonResp({
+          ok: false,
+          error: role === 'faculty'
+            ? 'Invalid faculty password, or your account has not been added by the College Administrator.'
+            : 'Invalid credentials.'
+        });
       }
 
       cache.remove(rlKey);
@@ -2039,6 +2285,16 @@ function doPost(e) {
     }
 
     var ss2 = SpreadsheetApp.getActiveSpreadsheet();
+    if (session.role === 'faculty') {
+      var activeFacSync = findActiveFacultyInSheet(ss2, session.email, session.userId);
+      if (!activeFacSync) {
+        removeSessionToken(payload.token);
+        return jsonResp({ ok: false, unauthorized: true, error: 'Access revoked: your faculty account is no longer in the Admin Faculty list.' });
+      }
+      session.userId = activeFacSync.id;
+      session.name = activeFacSync.name;
+      session.email = activeFacSync.email;
+    }
 
     // Only Admin can modify Students sheet; preserve existing password hashes when masked
     if (session.role === 'admin') {
@@ -2057,20 +2313,43 @@ function doPost(e) {
         return [s.id, s.rollNo, s.name, s.email, pwCell, s.department, s.year, s.division];
       });
       writeTable(ss2, 'Students', stuHeaders, stuRows);
+
+      if (Array.isArray(payload.faculty)) {
+        var existingFacMap = {};
+        var existingFacByEmail = {};
+        readSheetObjects(ss2, 'Faculty', function(r) {
+          existingFacMap[String(r[0] || '').trim()] = r[3];
+          var em = String(r[2] || '').trim().toLowerCase();
+          if (em) existingFacByEmail[em] = r[3];
+        });
+        var facHeaders = ['ID', 'Name', 'Email', 'Password', 'Department', 'Subjects'];
+        var facRows = payload.faculty.map(function(f) {
+          var pwCell = String(f.password || '');
+          if (!pwCell || pwCell === '••••••••') {
+            var emKey = String(f.email || '').trim().toLowerCase();
+            pwCell = existingFacMap[String(f.id || '').trim()] || (emKey ? existingFacByEmail[emKey] : '') || '';
+          } else if (pwCell.indexOf('sha256:') !== 0) {
+            pwCell = 'sha256:' + sha256HexServer(pwCell);
+          }
+          var subjStr = Array.isArray(f.subjects) ? f.subjects.join(', ') : String(f.subjects || '');
+          return [f.id, f.name, f.email, pwCell, f.department || 'BSc IT', subjStr];
+        });
+        writeTable(ss2, 'Faculty', facHeaders, facRows);
+      }
     }
 
     // Timetable: ONLY Admin can modify Timetable sheet; Faculty cannot add or delete lectures
-    var ttHeaders = ['ID', 'Subject Name', 'Faculty Name', 'Classroom', 'Department', 'Year', 'Lecture Date', 'Start Time', 'End Time', 'Duration (hrs)', 'Created By'];
+    var ttHeaders = ['ID', 'Subject Name', 'Faculty Name', 'Classroom', 'Department', 'Year', 'Lecture Date', 'Start Time', 'End Time', 'Duration (hrs)', 'Created By', 'Faculty ID'];
     var finalTimetable = [];
     if (session.role === 'admin') {
       finalTimetable = payload.timetable || [];
       var ttRows = finalTimetable.map(function(l) {
-        return [l.id, l.subject, l.facultyName, l.classroom, l.department, l.year, l.date, l.startTime, l.endTime, l.durationHours, l.createdBy || ''];
+        return [l.id, l.subject, l.facultyName, l.classroom, l.department, l.year, l.date, l.startTime, l.endTime, l.durationHours, l.createdBy || '', l.facultyId || ''];
       });
       writeTable(ss2, 'Timetable', ttHeaders, ttRows);
     } else {
       finalTimetable = readSheetObjects(ss2, 'Timetable', function(r) {
-        return { id: r[0], subject: r[1], facultyName: r[2], classroom: r[3], department: r[4], year: r[5], date: r[6], startTime: r[7], endTime: r[8], durationHours: Number(r[9]) || 1, createdBy: r[10] || '' };
+        return { id: r[0], subject: r[1], facultyName: r[2], classroom: r[3], department: r[4], year: r[5], date: r[6], startTime: r[7], endTime: r[8], durationHours: Number(r[9]) || 1, createdBy: r[10] || '', facultyId: r[11] || '' };
       });
     }
 
@@ -2079,15 +2358,16 @@ function doPost(e) {
     var finalAtt = payload.attendance || [];
     if (session.role === 'faculty') {
       var ownedLecIds = {};
-      var facNameLower = String(session.name || '').trim().toLowerCase();
       finalTimetable.forEach(function(l) {
-        if (String(l.facultyName || '').trim().toLowerCase() === facNameLower) ownedLecIds[l.id] = true;
+        if (isLectureOwnedByFacultyServer(l, session)) {
+          ownedLecIds[String(l.id || '').trim()] = true;
+        }
       });
       var existingAtt = readSheetObjects(ss2, 'Attendance', function(r) {
         return { id: r[0], lectureId: r[1], studentId: r[2], rollNo: r[3], studentName: r[4], subject: r[5], date: r[6], status: r[7], markedBy: r[8], markedAt: r[9] };
       });
-      var preservedAtt = existingAtt.filter(function(a) { return !ownedLecIds[a.lectureId]; });
-      var ownAtt = finalAtt.filter(function(a) { return !!ownedLecIds[a.lectureId]; });
+      var preservedAtt = existingAtt.filter(function(a) { return !ownedLecIds[String(a.lectureId || '').trim()]; });
+      var ownAtt = finalAtt.filter(function(a) { return !!ownedLecIds[String(a.lectureId || '').trim()]; });
       finalAtt = ownAtt.concat(preservedAtt);
     }
     var attRows = finalAtt.map(function(a) {
@@ -2138,6 +2418,16 @@ function doGet(e) {
     }
 
     var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (session.role === 'faculty') {
+      var activeFacGet = findActiveFacultyInSheet(ss, session.email, session.userId);
+      if (!activeFacGet) {
+        removeSessionToken(token);
+        return jsonResp({ ok: false, unauthorized: true, error: 'Access revoked: your faculty account was removed by Administrator.' });
+      }
+      session.userId = activeFacGet.id;
+      session.name = activeFacGet.name;
+      session.email = activeFacGet.email;
+    }
 
     // Never return passwords in any response; omit student personal emails from Faculty responses
     var students = readSheetObjects(ss, 'Students', function(r) {
@@ -2152,11 +2442,40 @@ function doGet(e) {
         division: r[7]
       };
     });
+    var faculty = [];
+    if (session.role === 'admin' || session.role === 'faculty') {
+      faculty = readSheetObjects(ss, 'Faculty', function(r) {
+        return {
+          id: r[0],
+          name: r[1],
+          email: r[2],
+          password: '••••••••',
+          department: r[4] || 'BSc IT',
+          subjects: String(r[5] || '')
+        };
+      });
+      if (session.role === 'faculty') {
+        var fEmailLower = String(session.email || '').trim().toLowerCase();
+        faculty = faculty.filter(function(f) {
+          return String(f.email || '').trim().toLowerCase() === fEmailLower || f.id === session.userId;
+        });
+      }
+    }
     var timetable = readSheetObjects(ss, 'Timetable', function(r) {
-      return { id: r[0], subject: r[1], facultyName: r[2], classroom: r[3], department: r[4], year: r[5], date: r[6], startTime: r[7], endTime: r[8], durationHours: Number(r[9]) || 1, createdBy: r[10] || '' };
+      return { id: r[0], subject: r[1], facultyName: r[2], classroom: r[3], department: r[4], year: r[5], date: r[6], startTime: r[7], endTime: r[8], durationHours: Number(r[9]) || 1, createdBy: r[10] || '', facultyId: r[11] || '' };
     });
     var attendance = readSheetObjects(ss, 'Attendance', function(r) {
-      return { id: r[0], lectureId: r[1], studentId: r[2], status: r[7], markedBy: r[8], markedAt: r[9] };
+      return {
+        id: r[0],
+        lectureId: r[1],
+        studentId: r[2],
+        rollNo: r[3],
+        subject: r[5],
+        date: r[6],
+        status: r[7],
+        markedBy: r[8],
+        markedAt: r[9]
+      };
     });
     var auditLogs = [];
     if (session.role === 'admin' || session.role === 'faculty') {
@@ -2167,26 +2486,43 @@ function doGet(e) {
 
     // Strict ownership scoping for Faculty: only lectures assigned to this faculty
     if (session.role === 'faculty') {
-      var fNameLower = String(session.name || '').trim().toLowerCase();
       var facLecIds = {};
       timetable = timetable.filter(function(l) {
-        var match = String(l.facultyName || '').trim().toLowerCase() === fNameLower;
-        if (match) facLecIds[l.id] = true;
+        var match = isLectureOwnedByFacultyServer(l, session);
+        if (match) facLecIds[String(l.id || '').trim()] = true;
         return match;
       });
-      attendance = attendance.filter(function(a) { return !!facLecIds[a.lectureId]; });
+      attendance = attendance.filter(function(a) { return !!facLecIds[String(a.lectureId || '').trim()]; });
     }
 
-    // Strict ownership scoping for Students: only their own data
+    // Strict ownership scoping for Students: only their own data (preserve lectures linked by attendance)
     if (session.role === 'student') {
-      students = students.filter(function(s) { return s.id === session.userId; });
-      timetable = timetable.filter(function(l) {
-        return l.department === session.department && (l.year === session.year || l.year === 'All Years');
+      var uidTrim = String(session.userId || '').trim();
+      var uRollLower = String(session.rollNo || '').trim().toLowerCase();
+      var sDeptLower = normalizeNameServer(session.department);
+      var sYearLower = normalizeNameServer(session.year);
+
+      students = students.filter(function(s) {
+        return String(s.id || '').trim() === uidTrim || (uRollLower && String(s.rollNo || '').trim().toLowerCase() === uRollLower);
       });
-      attendance = attendance.filter(function(a) { return a.studentId === session.userId; });
+      attendance = attendance.filter(function(a) {
+        return String(a.studentId || '').trim() === uidTrim || (uRollLower && String(a.rollNo || '').trim().toLowerCase() === uRollLower);
+      });
+      var attLecIds = {};
+      for (var ai = 0; ai < attendance.length; ai++) {
+        var lid = String(attendance[ai].lectureId || '').trim();
+        if (lid) attLecIds[lid] = true;
+      }
+      timetable = timetable.filter(function(l) {
+        if (attLecIds[String(l.id || '').trim()]) return true;
+        var deptMatch = normalizeNameServer(l.department) === sDeptLower;
+        var lYearLower = normalizeNameServer(l.year);
+        var yearMatch = (lYearLower === sYearLower || lYearLower === 'all years');
+        return deptMatch && yearMatch;
+      });
     }
 
-    return jsonResp({ ok: true, students: students, timetable: timetable, attendance: attendance, auditLogs: auditLogs });
+    return jsonResp({ ok: true, students: students, faculty: faculty, timetable: timetable, attendance: attendance, auditLogs: auditLogs });
   } catch (err) {
     Logger.log(err);
     return jsonResp({ ok: false, error: 'Failed to load data from server.' });
@@ -2568,9 +2904,12 @@ function doGet(e) {
 
         let hasFormError = false;
         if (!identifier) {
-          setFieldError('login-identifier', 'login-identifier-error', role === 'student' ? 'Please enter your Roll No. or Email.' : 'Please enter your institutional email.');
+          const msg = role === 'student'
+            ? 'Please enter your Roll No. or Email.'
+            : (role === 'faculty' ? 'Please enter your Faculty ID or Email.' : 'Please enter your institutional email.');
+          setFieldError('login-identifier', 'login-identifier-error', msg);
           hasFormError = true;
-        } else if (role !== 'student' && !isValidEmail(identifier)) {
+        } else if (role === 'admin' && !isValidEmail(identifier)) {
           setFieldError('login-identifier', 'login-identifier-error', 'Please enter a valid email address.');
           hasFormError = true;
         }
@@ -2667,7 +3006,11 @@ function doGet(e) {
         }
       }
 
-      function logout() {
+      async function logout() {
+        if (pendingPushPromise) {
+          showToast('Finishing cloud sync before sign out...', 'info');
+          try { await pendingPushPromise; } catch (_) { }
+        }
         const token = state.session?.token || '';
         if (token && isAppsScriptConfigured()) {
           fetch(state.settings.appsScriptUrl.trim(), {
@@ -2677,6 +3020,8 @@ function doGet(e) {
           }).catch(() => { });
         }
         state.session = null;
+        state.filters.attendanceLectureId = '';
+        state.filters.attendanceDraft = {};
         localStorage.removeItem(STORAGE_KEYS.session);
         destroyAllCharts();
         showToast('You have been signed out.', 'info');
@@ -3287,12 +3632,318 @@ function doGet(e) {
         });
       }
 
-      function openAddLectureModal() {
+      function openFacultyFormModal(facultyId = null) {
+        if (state.session?.role !== 'admin') {
+          showToast('Only College Administrator can add or edit faculty accounts.', 'error');
+          return;
+        }
+        const isEdit = Boolean(facultyId);
+        const fac = isEdit ? state.faculty.find(f => f.id === facultyId) : null;
+        if (isEdit && !fac) return;
+
+        let selectedSubjects = normalizeFacultySubjects(fac?.subjects || []);
+        const currentDeptDefault = fac?.department || 'BSc IT';
+        let nextSeq = 101 + state.faculty.length;
+        const usedFacIds = new Set(state.faculty.map(f => String(f.id || '').trim().toUpperCase()));
+        while (usedFacIds.has(`FAC${nextSeq}`)) nextSeq++;
+        const defaultFacId = fac?.id || `FAC${nextSeq}`;
+
+        openModal({
+          title: isEdit ? `Edit Faculty: ${fac.name}` : 'Add New Faculty & Credentials',
+          subtitle: 'Create a separate Faculty Login ID, Email, Password, and assign Subjects',
+          maxWidth: 'max-w-xl',
+          bodyHtml: `
+          <form id="faculty-form" class="space-y-4" novalidate>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label for="ff-id" class="block text-xs font-medium text-slate-700 mb-1">Faculty Login ID *</label>
+                <input id="ff-id" type="text" required value="${esc(defaultFacId)}" placeholder="e.g. FAC101"
+                  aria-describedby="ff-id-error"
+                  class="w-full px-3 py-2 text-sm font-mono border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="ff-id-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
+              </div>
+              <div>
+                <label for="ff-name" class="block text-xs font-medium text-slate-700 mb-1">Faculty Full Name *</label>
+                <input id="ff-name" type="text" required value="${esc(fac?.name || '')}" placeholder="e.g. Prof. N. Sharma"
+                  aria-describedby="ff-name-error"
+                  class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="ff-name-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
+              </div>
+              <div>
+                <label for="ff-dept" class="block text-xs font-medium text-slate-700 mb-1">Department</label>
+                <select id="ff-dept" class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-800">
+                  ${DEPARTMENTS.map(d => `<option value="${esc(d)}" ${currentDeptDefault === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label for="ff-email" class="block text-xs font-medium text-slate-700 mb-1">Portal Login Email *</label>
+                <input id="ff-email" type="email" required value="${esc(fac?.email || '')}" placeholder="e.g. n.sharma@college.edu"
+                  aria-describedby="ff-email-error"
+                  class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="ff-email-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
+              </div>
+              <div>
+                <label for="ff-password" class="block text-xs font-medium text-slate-700 mb-1">
+                  Portal Password ${isEdit ? '<span class="text-slate-400 font-normal">(blank = keep existing)</span>' : '*'}
+                </label>
+                <input id="ff-password" type="password" value="" placeholder="${isEdit ? (fac?.passwordHash ? 'Password saved — enter to change' : 'Set portal login password') : 'Min 6 characters'}"
+                  aria-describedby="ff-password-error"
+                  class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="ff-password-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
+                ${isEdit && !fac?.passwordHash ? '<p class="text-[11px] text-amber-700 mt-1">Note: Enter a password if you want this faculty to sign in via the synced Faculty sheet.</p>' : ''}
+              </div>
+            </div>
+
+            <div class="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <label for="ff-subject-input" class="block text-xs font-semibold text-slate-800">Subjects Taught *</label>
+                <span class="text-[11px] text-slate-500">Add one or multiple subjects</span>
+              </div>
+
+              <div id="ff-subjects-chips" class="flex flex-wrap gap-1.5 min-h-[28px]"></div>
+
+              <div class="flex gap-2">
+                <input id="ff-subject-input" type="text" placeholder="Type subject (e.g. Cloud Computing, AI)..."
+                  aria-describedby="ff-subjects-error"
+                  class="flex-1 min-w-0 px-3 py-2 text-sm bg-white border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <button type="button" id="ff-add-subject-btn"
+                  class="px-3.5 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg shrink-0 whitespace-nowrap">
+                  + Add Subject
+                </button>
+              </div>
+              <p id="ff-subjects-error" class="hidden text-xs text-red-700" role="alert"></p>
+
+              <div id="ff-subject-suggestions-wrap" class="pt-1 border-t border-stone-200/80 hidden">
+                <div class="text-[11px] font-medium text-slate-500 mb-1.5">Quick-pick existing subjects:</div>
+                <div id="ff-subject-suggestions" class="flex flex-wrap gap-1.5"></div>
+              </div>
+            </div>
+          </form>
+        `,
+          footerHtml: `
+          <button type="button" onclick="window.closeModal()" class="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-stone-300 rounded-lg hover:bg-stone-100">Cancel</button>
+          <button type="button" id="ff-save-btn" class="px-4 py-2 text-sm font-medium text-white bg-slate-800 hover:bg-slate-900 rounded-lg">${isEdit ? 'Update Faculty' : 'Add Faculty & Subjects'}</button>
+        `
+        });
+
+        const formEl = document.getElementById('faculty-form');
+        const subjInput = document.getElementById('ff-subject-input');
+        const deptSelect = document.getElementById('ff-dept');
+        const chipsContainer = document.getElementById('ff-subjects-chips');
+        const sugWrap = document.getElementById('ff-subject-suggestions-wrap');
+        const sugContainer = document.getElementById('ff-subject-suggestions');
+
+        formEl?.addEventListener('submit', e => e.preventDefault());
+
+        const renderSubjectEditor = () => {
+          if (selectedSubjects.length) {
+            chipsContainer.innerHTML = selectedSubjects.map((sub, idx) => `
+              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 text-white">
+                <span>${esc(sub)}</span>
+                <button type="button" data-remove-idx="${idx}" aria-label="Remove ${esc(sub)}"
+                  class="text-slate-300 hover:text-white leading-none px-0.5">&times;</button>
+              </span>
+            `).join('');
+            chipsContainer.querySelectorAll('[data-remove-idx]').forEach(btn => {
+              btn.onclick = () => {
+                const idx = Number(btn.getAttribute('data-remove-idx'));
+                selectedSubjects.splice(idx, 1);
+                renderSubjectEditor();
+              };
+            });
+          } else {
+            chipsContainer.innerHTML = `<span class="text-xs text-slate-400 italic py-0.5">No subjects added yet. Type a subject below or tap a suggestion.</span>`;
+          }
+
+          const deptVal = deptSelect?.value || 'All';
+          let candidateSubjects = getAllConfiguredSubjects(deptVal);
+          if (!candidateSubjects.length) candidateSubjects = getAllConfiguredSubjects('All');
+          const selectedKeys = new Set(selectedSubjects.map(s => s.toLowerCase()));
+          const suggestions = candidateSubjects.filter(s => !selectedKeys.has(s.toLowerCase()));
+
+          if (suggestions.length) {
+            sugWrap.classList.remove('hidden');
+            sugContainer.innerHTML = suggestions.map((sub, idx) => `
+              <button type="button" data-suggest-idx="${idx}"
+                class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white hover:bg-slate-100 text-slate-700 border border-stone-300">
+                + ${esc(sub)}
+              </button>
+            `).join('');
+            sugContainer.querySelectorAll('[data-suggest-idx]').forEach(btn => {
+              btn.onclick = () => {
+                const idx = Number(btn.getAttribute('data-suggest-idx'));
+                const picked = suggestions[idx];
+                if (picked) {
+                  selectedSubjects = normalizeFacultySubjects([...selectedSubjects, picked]);
+                  clearFieldError('ff-subject-input', 'ff-subjects-error');
+                  renderSubjectEditor();
+                }
+              };
+            });
+          } else {
+            sugWrap.classList.add('hidden');
+            sugContainer.innerHTML = '';
+          }
+        };
+
+        const addTypedSubjects = () => {
+          const val = subjInput?.value || '';
+          const parts = normalizeFacultySubjects(val);
+          if (!parts.length) return false;
+          selectedSubjects = normalizeFacultySubjects([...selectedSubjects, ...parts]);
+          subjInput.value = '';
+          clearFieldError('ff-subject-input', 'ff-subjects-error');
+          renderSubjectEditor();
+          return true;
+        };
+
+        renderSubjectEditor();
+        deptSelect?.addEventListener('change', renderSubjectEditor);
+        document.getElementById('ff-add-subject-btn').onclick = () => {
+          if (!addTypedSubjects()) {
+            subjInput?.focus();
+          }
+        };
+        subjInput?.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ',') {
+            e.preventDefault();
+            addTypedSubjects();
+          }
+        });
+
+        ['ff-id', 'ff-name', 'ff-email', 'ff-password'].forEach(id => {
+          document.getElementById(id)?.addEventListener('input', () => clearFieldError(id, `${id}-error`));
+        });
+        subjInput?.addEventListener('input', () => clearFieldError('ff-subject-input', 'ff-subjects-error'));
+
+        document.getElementById('ff-save-btn').onclick = () => {
+          clearFieldError('ff-id', 'ff-id-error');
+          clearFieldError('ff-name', 'ff-name-error');
+          clearFieldError('ff-email', 'ff-email-error');
+          clearFieldError('ff-password', 'ff-password-error');
+          clearFieldError('ff-subject-input', 'ff-subjects-error');
+
+          addTypedSubjects();
+
+          const facCodeId = document.getElementById('ff-id').value.trim();
+          const name = document.getElementById('ff-name').value.trim();
+          const email = document.getElementById('ff-email').value.trim().toLowerCase();
+          const password = document.getElementById('ff-password').value.trim();
+          const department = document.getElementById('ff-dept').value;
+          const subjects = normalizeFacultySubjects(selectedSubjects);
+
+          let valid = true;
+          if (!facCodeId || !/^[A-Za-z0-9_-]{2,24}$/.test(facCodeId)) {
+            setFieldError('ff-id', 'ff-id-error', 'Enter valid ID (2-24 chars, e.g. FAC101).');
+            valid = false;
+          }
+          if (!name || name.length < 2) {
+            setFieldError('ff-name', 'ff-name-error', 'Enter faculty full name (min 2 characters).');
+            valid = false;
+          }
+          if (!email || !isValidEmail(email)) {
+            setFieldError('ff-email', 'ff-email-error', 'Enter a valid email address.');
+            valid = false;
+          }
+          if ((!isEdit && !password) || (password && password.length < 6)) {
+            setFieldError('ff-password', 'ff-password-error', 'Password must be at least 6 characters long.');
+            valid = false;
+          }
+          if (!subjects.length) {
+            setFieldError('ff-subject-input', 'ff-subjects-error', 'Add at least one subject taught by this faculty.');
+            valid = false;
+          }
+          if (!valid) {
+            showToast('Please fix the highlighted fields.', 'warning');
+            return;
+          }
+
+          const dup = state.faculty.find(f =>
+            f.id !== facultyId &&
+            (String(f.id || '').trim().toLowerCase() === facCodeId.toLowerCase() || f.email.toLowerCase() === email)
+          );
+          if (dup) {
+            if (String(dup.id || '').trim().toLowerCase() === facCodeId.toLowerCase()) {
+              setFieldError('ff-id', 'ff-id-error', `Faculty ID "${dup.id}" is already assigned to ${dup.name}.`);
+            } else {
+              setFieldError('ff-email', 'ff-email-error', `Email "${dup.email}" is already used by ${dup.name}.`);
+            }
+            showToast(`Another faculty already uses ID "${dup.id}" or Email "${dup.email}".`, 'error');
+            return;
+          }
+
+          const passwordHash = password ? sha256Hex(password) : (fac?.passwordHash || '');
+          if (isEdit) {
+            const oldId = String(fac.id || '').trim();
+            const oldName = String(fac.name || '').trim().toLowerCase();
+            Object.assign(fac, { id: facCodeId, name, email, password: '••••••••', passwordHash, department, subjects });
+            state.timetable.forEach(lec => {
+              const matchedById = lec.facultyId && String(lec.facultyId).trim() === oldId;
+              const matchedByOldName = String(lec.facultyName || '').trim().toLowerCase() === oldName;
+              if (matchedById || matchedByOldName) {
+                lec.facultyId = facCodeId;
+                lec.facultyName = name;
+              }
+            });
+            logAuditEvent('FACULTY_UPDATE', facCodeId, `Updated faculty ${name} (${facCodeId} — ${subjects.join(', ')})`);
+            showToast(`Updated ${name} (Login ID: ${facCodeId}).`, 'success');
+          } else {
+            state.faculty.push({
+              id: facCodeId,
+              name,
+              email,
+              password: '••••••••',
+              passwordHash,
+              department,
+              subjects
+            });
+            logAuditEvent('FACULTY_CREATE', facCodeId, `Created faculty ${name} (${facCodeId} — ${subjects.join(', ')})`);
+            showToast(`Created Faculty "${name}" — Login with ID "${facCodeId}" or Email "${email}".`, 'success');
+          }
+
+          saveAllData(true);
+          closeModal();
+          render();
+        };
+      }
+
+      function deleteFaculty(facultyId) {
+        if (state.session?.role !== 'admin') {
+          showToast('Only College Administrator can delete faculty records.', 'error');
+          return;
+        }
+        const fac = state.faculty.find(f => f.id === facultyId);
+        if (!fac) return;
+        openConfirmModal({
+          title: 'Delete Faculty Account',
+          message: `Remove ${fac.name} (${fac.email}) from the Faculty directory? Existing scheduled lectures will remain intact.`,
+          confirmLabel: 'Delete Faculty',
+          onConfirm: () => {
+            state.faculty = state.faculty.filter(f => f.id !== facultyId);
+            logAuditEvent('FACULTY_DELETE', fac.id, `Deleted faculty ${fac.name} (${fac.email})`);
+            saveAllData(true);
+            render();
+            showToast(`Deleted faculty ${fac.name}.`, 'info');
+          }
+        });
+      }
+
+      function openAddLectureModal(preselectFacultyId = null) {
         if (state.session?.role !== 'admin') {
           showToast('Only College Administrator can schedule or add lectures.', 'error');
           return;
         }
-        const defaultFaculty = 'Faculty Member';
+        const facultyList = Array.isArray(state.faculty) ? state.faculty : [];
+        const initialFac = (preselectFacultyId
+          ? facultyList.find(f => f.id === preselectFacultyId)
+          : facultyList[0]) || null;
+        const defaultFaculty = initialFac ? initialFac.name : 'Faculty Member';
+        const defaultDept = initialFac?.department || 'BSc IT';
+        const initialSubjects = initialFac ? normalizeFacultySubjects(initialFac.subjects) : [];
+        let lastAutoSubject = initialSubjects[0] || '';
         const todayStr = new Date().toISOString().slice(0, 10);
 
         openModal({
@@ -3300,14 +3951,26 @@ function doGet(e) {
           subtitle: 'Scheduled lectures immediately reflect for Admin, Faculty & Students',
           bodyHtml: `
           <form id="lecture-form" class="space-y-4" novalidate>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            ${facultyList.length ? `
               <div>
-                <label for="lf-subject" class="block text-xs font-medium text-slate-700 mb-1">Subject Name *</label>
-                <input id="lf-subject" type="text" required placeholder="e.g. Cloud Computing"
-                  aria-describedby="lf-subject-error"
-                  class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
-                <p id="lf-subject-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
+                <label for="lf-faculty-select" class="block text-xs font-medium text-slate-700 mb-1">Assign Faculty (with Configured Subjects)</label>
+                <select id="lf-faculty-select" class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-800">
+                  ${facultyList.map(f => {
+                    const subs = normalizeFacultySubjects(f.subjects);
+                    const subLabel = subs.length ? ' — ' + subs.slice(0, 2).join(', ') + (subs.length > 2 ? ` +${subs.length - 2}` : '') : ' (no subjects yet)';
+                    return `<option value="${esc(f.id)}" ${initialFac?.id === f.id ? 'selected' : ''}>${esc(f.name)} (${esc(f.department)})${esc(subLabel)}</option>`;
+                  }).join('')}
+                  <option value="__custom__" ${!initialFac ? 'selected' : ''}>-- Custom / Guest Faculty Name --</option>
+                </select>
               </div>
+            ` : `
+              <div class="p-3 rounded-lg bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span class="text-xs text-amber-800">No faculty added yet. Only faculty added by Admin can sign in &amp; mark attendance.</span>
+                <button type="button" onclick="window.closeModal(); window.switchTab('faculty'); window.openFacultyFormModal();" class="px-2.5 py-1 text-[11px] font-semibold bg-amber-800 hover:bg-amber-900 text-white rounded shrink-0 self-start sm:self-auto">+ Add Faculty First</button>
+              </div>
+            `}
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label for="lf-faculty" class="block text-xs font-medium text-slate-700 mb-1">Faculty Name *</label>
                 <input id="lf-faculty" type="text" required value="${esc(defaultFaculty)}"
@@ -3315,6 +3978,22 @@ function doGet(e) {
                   class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
                 <p id="lf-faculty-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
+              <div>
+                <label for="lf-subject" class="block text-xs font-medium text-slate-700 mb-1">Subject Name *</label>
+                <input id="lf-subject" type="text" required value="${esc(lastAutoSubject)}" placeholder="e.g. Cloud Computing"
+                  aria-describedby="lf-subject-error"
+                  class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                <p id="lf-subject-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
+              </div>
+            </div>
+
+            <div id="lf-subject-chips-wrap" class="p-3 rounded-lg bg-stone-50 border border-stone-200 space-y-2 hidden">
+              <div id="lf-subject-chips-label" class="text-[11px] font-medium text-slate-600"></div>
+              <div id="lf-subject-chips" class="flex flex-wrap gap-1.5"></div>
+              <label id="lf-link-subject-wrap" class="hidden items-center gap-1.5 text-[11px] text-slate-700 pt-1 border-t border-stone-200/80 cursor-pointer">
+                <input id="lf-link-subject" type="checkbox" class="rounded border-stone-300" />
+                <span id="lf-link-subject-text"></span>
+              </label>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -3328,7 +4007,7 @@ function doGet(e) {
               <div>
                 <label class="block text-xs font-medium text-slate-700 mb-1">Department</label>
                 <select id="lf-dept" class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-800">
-                  ${DEPARTMENTS.map(d => `<option value="${esc(d)}" ${d === 'BSc IT' ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+                  ${DEPARTMENTS.map(d => `<option value="${esc(d)}" ${d === defaultDept ? 'selected' : ''}>${esc(d)}</option>`).join('')}
                 </select>
               </div>
               <div>
@@ -3367,6 +4046,132 @@ function doGet(e) {
           <button type="button" id="lf-save-btn" class="px-4 py-2 text-sm font-medium text-white bg-slate-800 hover:bg-slate-900 rounded-lg">Schedule Lecture</button>
         `
         });
+
+        const facSelectEl = document.getElementById('lf-faculty-select');
+        const facInputEl = document.getElementById('lf-faculty');
+        const subjInputEl = document.getElementById('lf-subject');
+        const deptSelectEl = document.getElementById('lf-dept');
+        const chipsWrapEl = document.getElementById('lf-subject-chips-wrap');
+        const chipsLabelEl = document.getElementById('lf-subject-chips-label');
+        const chipsEl = document.getElementById('lf-subject-chips');
+        const linkWrapEl = document.getElementById('lf-link-subject-wrap');
+        const linkCheckboxEl = document.getElementById('lf-link-subject');
+        const linkTextEl = document.getElementById('lf-link-subject-text');
+
+        document.getElementById('lecture-form')?.addEventListener('submit', e => e.preventDefault());
+
+        const getActiveFaculty = () => {
+          const typed = String(facInputEl?.value || '').trim().toLowerCase();
+          if (facSelectEl && facSelectEl.value !== '__custom__') {
+            const byId = facultyList.find(f => f.id === facSelectEl.value);
+            if (byId && byId.name.trim().toLowerCase() === typed) return byId;
+          }
+          return facultyList.find(f => String(f.name || '').trim().toLowerCase() === typed) || null;
+        };
+
+        const renderLectureSubjectChips = () => {
+          const activeFac = getActiveFaculty();
+          const facSubjects = activeFac ? normalizeFacultySubjects(activeFac.subjects) : [];
+          const deptVal = deptSelectEl?.value || 'All';
+          const fallbackSubjects = facSubjects.length ? facSubjects : getAllConfiguredSubjects(deptVal);
+          const currentSubj = String(subjInputEl?.value || '').trim();
+          const currentKey = currentSubj.toLowerCase();
+
+          const showLinkToggle = Boolean(
+            activeFac &&
+            currentSubj &&
+            !facSubjects.some(s => s.toLowerCase() === currentKey)
+          );
+
+          if (!fallbackSubjects.length && !showLinkToggle) {
+            chipsWrapEl?.classList.add('hidden');
+            return;
+          }
+
+          chipsWrapEl?.classList.remove('hidden');
+          if (activeFac && facSubjects.length) {
+            chipsLabelEl.textContent = `${activeFac.name}'s Assigned Subjects (click to select):`;
+          } else if (activeFac) {
+            chipsLabelEl.textContent = `${activeFac.name} has no assigned subjects yet — pick a configured subject or type above:`;
+          } else {
+            chipsLabelEl.textContent = 'Configured Subjects (click to select):';
+          }
+
+          if (fallbackSubjects.length) {
+            chipsEl.innerHTML = fallbackSubjects.map((sub, idx) => {
+              const isSel = currentKey && sub.toLowerCase() === currentKey;
+              return `
+                <button type="button" data-lf-sub-idx="${idx}"
+                  class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${isSel ? 'bg-slate-800 text-white border-slate-800' : 'bg-white hover:bg-slate-100 text-slate-700 border-stone-300'}">
+                  ${esc(sub)}
+                </button>
+              `;
+            }).join('');
+            chipsEl.querySelectorAll('[data-lf-sub-idx]').forEach(btn => {
+              btn.onclick = () => {
+                const picked = fallbackSubjects[Number(btn.getAttribute('data-lf-sub-idx'))];
+                if (!picked) return;
+                subjInputEl.value = picked;
+                lastAutoSubject = null;
+                clearFieldError('lf-subject', 'lf-subject-error');
+                renderLectureSubjectChips();
+              };
+            });
+          } else {
+            chipsEl.innerHTML = '';
+          }
+
+          if (showLinkToggle && linkWrapEl && linkTextEl) {
+            linkWrapEl.classList.remove('hidden');
+            linkWrapEl.classList.add('flex');
+            linkTextEl.textContent = `Also add "${currentSubj}" to ${activeFac.name}'s assigned subjects`;
+          } else if (linkWrapEl && linkCheckboxEl) {
+            linkWrapEl.classList.add('hidden');
+            linkWrapEl.classList.remove('flex');
+            linkCheckboxEl.checked = false;
+          }
+        };
+
+        renderLectureSubjectChips();
+
+        facSelectEl?.addEventListener('change', () => {
+          const val = facSelectEl.value;
+          if (val === '__custom__') {
+            renderLectureSubjectChips();
+            facInputEl?.focus();
+            return;
+          }
+          const fac = facultyList.find(f => f.id === val);
+          if (!fac) return;
+          facInputEl.value = fac.name;
+          clearFieldError('lf-faculty', 'lf-faculty-error');
+          if (deptSelectEl && DEPARTMENTS.includes(fac.department)) {
+            deptSelectEl.value = fac.department;
+          }
+          const curSub = subjInputEl.value.trim();
+          const facSubs = normalizeFacultySubjects(fac.subjects);
+          if (!curSub || (lastAutoSubject !== null && curSub === lastAutoSubject)) {
+            lastAutoSubject = facSubs[0] || '';
+            subjInputEl.value = lastAutoSubject;
+            if (lastAutoSubject) clearFieldError('lf-subject', 'lf-subject-error');
+          }
+          renderLectureSubjectChips();
+        });
+
+        facInputEl?.addEventListener('input', () => {
+          if (facSelectEl) {
+            const typed = facInputEl.value.trim().toLowerCase();
+            const match = facultyList.find(f => String(f.name || '').trim().toLowerCase() === typed);
+            facSelectEl.value = match ? match.id : '__custom__';
+          }
+          renderLectureSubjectChips();
+        });
+
+        subjInputEl?.addEventListener('input', () => {
+          if (subjInputEl.value.trim() !== lastAutoSubject) lastAutoSubject = null;
+          renderLectureSubjectChips();
+        });
+        deptSelectEl?.addEventListener('change', renderLectureSubjectChips);
 
         const updateDur = () => {
           const s = document.getElementById('lf-start').value;
@@ -3422,10 +4227,17 @@ function doGet(e) {
             return;
           }
 
+          const matchedFac = getActiveFaculty();
+          if (matchedFac && linkCheckboxEl?.checked) {
+            matchedFac.subjects = normalizeFacultySubjects([...(matchedFac.subjects || []), subject]);
+            logAuditEvent('FACULTY_UPDATE', matchedFac.id, `Assigned subject "${subject}" to ${matchedFac.name}`);
+          }
+
           const lecId = generateId('LEC');
           state.timetable.unshift({
             id: lecId,
             subject,
+            facultyId: matchedFac ? matchedFac.id : '',
             facultyName,
             classroom,
             department,
@@ -3539,6 +4351,9 @@ function doGet(e) {
           const existing = state.attendance.find(a => a.lectureId === lectureId && a.studentId === stu.id);
           if (existing) {
             existing.status = chosenStatus;
+            existing.rollNo = stu.rollNo;
+            existing.subject = lec.subject;
+            existing.date = lec.date;
             existing.markedBy = marker;
             existing.markedAt = nowStr;
           } else {
@@ -3546,6 +4361,9 @@ function doGet(e) {
               id: generateId('ATT'),
               lectureId,
               studentId: stu.id,
+              rollNo: stu.rollNo,
+              subject: lec.subject,
+              date: lec.date,
               status: chosenStatus,
               markedBy: marker,
               markedAt: nowStr
@@ -3558,7 +4376,7 @@ function doGet(e) {
           lectureId,
           `${wasAlreadyRecorded ? 'Updated' : 'Recorded'} attendance for ${lec.subject} (${lec.date}) — ${cohort.length} students`
         );
-        saveAllData(true);
+        const pushProm = saveAllData(true);
         render();
         showToast(
           wasAlreadyRecorded
@@ -3566,6 +4384,13 @@ function doGet(e) {
             : `Attendance recorded and locked for "${lec.subject}".`,
           'success'
         );
+        if (isAppsScriptConfigured() && state.session?.token) {
+          pushProm.then(ok => {
+            if (!ok && state.session?.role === 'faculty') {
+              showToast(`Saved locally, but Google Sheets sync failed (${state.settings.lastSyncStatus}).`, 'warning');
+            }
+          });
+        }
       }
 
       function applyRadarQuickRollInput() {
@@ -3604,11 +4429,12 @@ function doGet(e) {
         }
         openConfirmModal({
           title: 'Reset Demo Data',
-          message: 'Restore the default BSc IT students (First, Second, Third Year), timetable lectures, and attendance records? Any custom entries in LocalStorage will be overwritten.',
+          message: 'Restore the default BSc IT students (First, Second, Third Year), faculty accounts & subjects, timetable lectures, and attendance records? Any custom entries in LocalStorage will be overwritten.',
           confirmLabel: 'Reset Data',
           onConfirm: () => {
             const seed = createSeedData();
             state.students = seed.students;
+            state.faculty = sanitizeFacultyArray(seed.faculty);
             state.timetable = seed.timetable;
             state.attendance = seed.attendance;
             state.filters.attendanceLectureId = '';
@@ -3713,7 +4539,7 @@ function doGet(e) {
               <div class="p-3 rounded-lg bg-stone-50 border border-stone-200 flex items-start gap-2.5">
                 <i data-lucide="info" aria-hidden="true" class="w-4 h-4 text-slate-700 mt-0.5 shrink-0"></i>
                 <p class="text-xs text-slate-700 leading-relaxed">
-                  <strong>Student Notice:</strong> Self-registration is disabled. Student accounts are issued by the College Administrator.
+                  <strong>Portal Access Notice:</strong> Self-registration is disabled. Only <strong>Faculty</strong> and <strong>Student</strong> accounts added by the College Administrator can sign in.
                 </p>
               </div>
             </form>
@@ -3738,6 +4564,7 @@ function doGet(e) {
             { id: 'dashboard', label: 'Overview', icon: 'layout-dashboard' },
             { id: 'defaulters', label: 'Weekly & Subject Defaulters', icon: 'alert-octagon' },
             { id: 'students', label: 'Students (BSc IT)', icon: 'users' },
+            { id: 'faculty', label: 'Faculty & Subjects', icon: 'book-open' },
             { id: 'attendance_logs', label: 'Attendance Records', icon: 'file-spreadsheet' },
             { id: 'timetable', label: 'Lecture Timetable', icon: 'calendar-clock' },
             { id: 'sheets_sync', label: 'Google Sheets & CSV', icon: 'sheet' }
@@ -3814,6 +4641,41 @@ function doGet(e) {
 
         return `
         <div class="space-y-6 fade-in">
+          ${!isFaculty ? `
+            <div class="bg-white border border-stone-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Quick Admin Setup</div>
+                <div class="text-xs text-slate-600 mt-0.5">${state.faculty.length} Faculty • ${totalStudents} Students • ${totalLectures} Scheduled Lectures</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="window.switchTab('faculty'); window.openFacultyFormModal();" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
+                  <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Add Faculty (ID &amp; Password)
+                </button>
+                <button type="button" onclick="window.openAddLectureModal()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white hover:bg-stone-50 text-slate-800 border border-stone-300 rounded-lg">
+                  <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i> Schedule Lecture
+                </button>
+                <button type="button" onclick="window.switchTab('students'); window.openStudentFormModal();" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white hover:bg-stone-50 text-slate-800 border border-stone-300 rounded-lg">
+                  <i data-lucide="users" class="w-3.5 h-3.5"></i> Add Student
+                </button>
+              </div>
+            </div>
+          ` : `
+            <div class="bg-white border border-stone-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div class="text-xs font-semibold text-slate-900">${esc(state.session?.name || 'Faculty')} <span class="font-mono text-[11px] font-medium text-slate-500">(${esc(state.session?.userId || '')})</span></div>
+                <div class="text-xs text-slate-500 mt-0.5">${Array.isArray(state.session?.subjects) && state.session.subjects.length ? 'Subjects: ' + esc(state.session.subjects.join(', ')) : 'Showing lectures assigned to you by Admin'}</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="window.manualFullSync()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-300 rounded-lg">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh Lectures
+                </button>
+                <button type="button" onclick="window.switchTab('take_attendance')" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
+                  <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i> Take Attendance
+                </button>
+              </div>
+            </div>
+          `}
+
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-white border border-stone-200 rounded-xl p-4">
               <div class="flex items-center justify-between text-slate-500 text-xs font-medium">
@@ -4082,6 +4944,158 @@ function doGet(e) {
       `;
       }
 
+      function renderFacultyTab() {
+        const filtered = state.faculty.filter(f => {
+          if (state.filters.facultyDept !== 'All' && f.department !== state.filters.facultyDept) return false;
+          if (state.filters.facultySearch) {
+            const q = state.filters.facultySearch.toLowerCase();
+            const subText = normalizeFacultySubjects(f.subjects).join(' ').toLowerCase();
+            if (
+              !String(f.id || '').toLowerCase().includes(q) &&
+              !String(f.name || '').toLowerCase().includes(q) &&
+              !String(f.email || '').toLowerCase().includes(q) &&
+              !subText.includes(q)
+            ) {
+              return false;
+            }
+          }
+          return true;
+        });
+
+        const countLecturesForFaculty = (fac) => {
+          const fname = String(fac.name || '').trim().toLowerCase();
+          return state.timetable.filter(l =>
+            (l.facultyId && l.facultyId === fac.id) ||
+            String(l.facultyName || '').trim().toLowerCase() === fname
+          ).length;
+        };
+
+        return `
+        <div class="space-y-5 fade-in">
+          <div class="bg-white border border-stone-200 rounded-xl p-4 sm:p-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 class="text-base font-semibold text-slate-900">Faculty &amp; Subject Directory</h2>
+                <p class="text-xs text-slate-500">Only faculty accounts added here by the College Administrator can log in to the Faculty portal.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="window.openFacultyFormModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
+                  <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Add Faculty &amp; Subjects
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4 pt-4 border-t border-stone-200">
+              <div>
+                <label class="block text-[11px] font-medium text-slate-500 mb-1">Department</label>
+                <select onchange="window.setFilter('facultyDept', this.value)" class="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white">
+                  <option value="All" ${state.filters.facultyDept === 'All' ? 'selected' : ''}>All Departments</option>
+                  ${DEPARTMENTS.map(d => `<option value="${esc(d)}" ${state.filters.facultyDept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[11px] font-medium text-slate-500 mb-1">Search Faculty or Subject</label>
+                <input type="text" value="${esc(state.filters.facultySearch)}" oninput="window.setFilter('facultySearch', this.value, true)"
+                  placeholder="ID, Name, Email, or Subject taught..." class="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Desktop Table -->
+          <div class="hidden md:block bg-white border border-stone-200 rounded-xl overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-stone-50 text-slate-600 border-b border-stone-200">
+                  <tr>
+                    <th class="px-4 py-3 font-semibold">Faculty &amp; Email</th>
+                    <th class="px-4 py-3 font-semibold">Department</th>
+                    <th class="px-4 py-3 font-semibold">Subjects Taught</th>
+                    <th class="px-4 py-3 font-semibold">Lectures</th>
+                    <th class="px-4 py-3 font-semibold">Login Password</th>
+                    <th class="px-4 py-3 font-semibold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-stone-200">
+                  ${filtered.length ? filtered.map(f => {
+          const subjects = normalizeFacultySubjects(f.subjects);
+          const lecCount = countLecturesForFaculty(f);
+          return `
+                      <tr class="hover:bg-stone-50/70">
+                        <td class="px-4 py-3">
+                          <div class="flex items-center gap-2 flex-wrap">
+                            <span class="font-medium text-slate-900">${esc(f.name)}</span>
+                            <span class="px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold bg-stone-100 text-slate-700 border border-stone-200">${esc(f.id)}</span>
+                          </div>
+                          <div class="text-[11px] text-slate-500 mt-0.5">${esc(f.email)}</div>
+                        </td>
+                        <td class="px-4 py-3 text-slate-700 whitespace-nowrap">${esc(f.department)}</td>
+                        <td class="px-4 py-3">
+                          ${subjects.length ? `
+                            <div class="flex flex-wrap gap-1.5 max-w-md">
+                              ${subjects.map(sub => `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 text-slate-800 border border-stone-200">${esc(sub)}</span>`).join('')}
+                            </div>
+                          ` : `<span class="text-slate-400 italic">No subjects assigned</span>`}
+                        </td>
+                        <td class="px-4 py-3 text-slate-700 whitespace-nowrap">${lecCount} lecture${lecCount === 1 ? '' : 's'}</td>
+                        <td class="px-4 py-3 whitespace-nowrap">
+                          <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${f.passwordHash ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-stone-100 text-slate-600 border-stone-200'}">
+                            ${f.passwordHash ? 'Password Set' : 'Set / Server Only'}
+                          </span>
+                        </td>
+                        <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                          <button onclick="window.openAddLectureModal('${esc(f.id)}')" class="px-2 py-1 text-[11px] font-medium text-slate-700 bg-stone-100 hover:bg-stone-200 rounded">+ Lecture</button>
+                          <button onclick="window.openFacultyFormModal('${esc(f.id)}')" class="px-2 py-1 text-[11px] font-medium text-slate-700 bg-stone-100 hover:bg-stone-200 rounded">Edit</button>
+                          <button onclick="window.deleteFaculty('${esc(f.id)}')" class="px-2 py-1 text-[11px] font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded">Delete</button>
+                        </td>
+                      </tr>
+                    `;
+        }).join('') : `<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">${state.faculty.length ? 'No faculty records match your current filter.' : 'No faculty added yet. Click "+ Add Faculty & Subjects" above — faculty cannot log in until added by Admin.'}</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Mobile Cards -->
+          <div class="md:hidden space-y-3">
+            ${filtered.length ? filtered.map(f => {
+          const subjects = normalizeFacultySubjects(f.subjects);
+          const lecCount = countLecturesForFaculty(f);
+          return `
+                <div class="bg-white border border-stone-200 rounded-xl p-4 space-y-3">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-sm font-semibold text-slate-900">${esc(f.name)}</span>
+                        <span class="px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold bg-stone-100 text-slate-700 border border-stone-200">${esc(f.id)}</span>
+                      </div>
+                      <div class="text-xs text-slate-500 truncate mt-0.5">${esc(f.email)}</div>
+                      <div class="text-[11px] text-slate-500 mt-0.5">${esc(f.department)} • ${lecCount} lecture${lecCount === 1 ? '' : 's'}</div>
+                    </div>
+                    <span class="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${f.passwordHash ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-stone-100 text-slate-600 border-stone-200'}">
+                      ${f.passwordHash ? 'Password Set' : 'Server / Unset'}
+                    </span>
+                  </div>
+                  <div>
+                    <div class="text-[11px] font-medium text-slate-500 mb-1">Subjects Taught</div>
+                    ${subjects.length ? `
+                      <div class="flex flex-wrap gap-1.5">
+                        ${subjects.map(sub => `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 text-slate-800 border border-stone-200">${esc(sub)}</span>`).join('')}
+                      </div>
+                    ` : `<span class="text-xs text-slate-400 italic">No subjects assigned</span>`}
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-stone-100">
+                    <button onclick="window.openAddLectureModal('${esc(f.id)}')" class="flex-1 py-1.5 px-2.5 text-xs font-medium text-slate-700 bg-stone-100 hover:bg-stone-200 rounded-lg">+ Schedule</button>
+                    <button onclick="window.openFacultyFormModal('${esc(f.id)}')" class="flex-1 py-1.5 px-2.5 text-xs font-medium text-slate-700 bg-stone-100 hover:bg-stone-200 rounded-lg">Edit</button>
+                    <button onclick="window.deleteFaculty('${esc(f.id)}')" class="py-1.5 px-3 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg">Delete</button>
+                  </div>
+                </div>
+              `;
+        }).join('') : `<div class="bg-white border border-stone-200 rounded-xl p-6 text-center text-xs text-slate-500">${state.faculty.length ? 'No faculty records match your current filter.' : 'No faculty added yet. Tap "Add Faculty & Subjects" above — faculty cannot log in until added by Admin.'}</div>`}
+          </div>
+        </div>
+      `;
+      }
+
       function renderStudentsTab() {
         const filtered = state.students.filter(s => {
           if (state.filters.studentDept !== 'All' && s.department !== state.filters.studentDept) return false;
@@ -4235,17 +5249,22 @@ function doGet(e) {
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
               <div>
                 <h2 class="text-base font-semibold text-slate-900">Mark or Update Lecture Attendance</h2>
-                <p class="text-xs text-slate-500">Duplicate prevention enabled: recorded lectures are badged and update in-place without duplicate rows.</p>
+                <p class="text-xs text-slate-500">Showing lectures assigned to <strong>${esc(state.session?.name || '')}</strong> (${esc(state.session?.userId || '')}). Recorded lectures update in-place.</p>
               </div>
-              <div class="inline-flex rounded-lg border border-stone-300 bg-stone-50 p-0.5 self-start">
-                <button onclick="window.setFilter('attendanceMode', 'manual')"
-                  class="px-3 py-1.5 text-xs font-medium rounded-md transition ${state.filters.attendanceMode === 'manual' ? 'bg-slate-800 text-white' : 'text-slate-700 hover:text-slate-900'}">
-                  Manual Name Call
+              <div class="flex flex-wrap items-center gap-2 self-start">
+                <button type="button" onclick="window.manualFullSync()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-300 rounded-lg">
+                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh Lectures
                 </button>
-                <button onclick="window.setFilter('attendanceMode', 'radar')"
-                  class="px-3 py-1.5 text-xs font-medium rounded-md transition ${state.filters.attendanceMode === 'radar' ? 'bg-slate-800 text-white' : 'text-slate-700 hover:text-slate-900'}">
-                  Radar / Quick Roll Grid
-                </button>
+                <div class="inline-flex rounded-lg border border-stone-300 bg-stone-50 p-0.5">
+                  <button onclick="window.setFilter('attendanceMode', 'manual')"
+                    class="px-3 py-1.5 text-xs font-medium rounded-md transition ${state.filters.attendanceMode === 'manual' ? 'bg-slate-800 text-white' : 'text-slate-700 hover:text-slate-900'}">
+                    Manual Name Call
+                  </button>
+                  <button onclick="window.setFilter('attendanceMode', 'radar')"
+                    class="px-3 py-1.5 text-xs font-medium rounded-md transition ${state.filters.attendanceMode === 'radar' ? 'bg-slate-800 text-white' : 'text-slate-700 hover:text-slate-900'}">
+                    Radar / Quick Roll Grid
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -4514,12 +5533,15 @@ function doGet(e) {
         const isFaculty = state.session?.role === 'faculty';
         const weeks = getAvailableWeeks();
         const recordedIds = getRecordedLectureIds();
-        const stu = isStudentView ? state.students.find(s => s.id === state.session.userId) : null;
+        const stu = isStudentView ? getCurrentStudentRecord() : null;
 
         const list = state.timetable.filter(l => {
           if (isStudentView && stu) {
-            if (l.department !== stu.department) return false;
-            if (l.year !== stu.year && l.year !== 'All Years') return false;
+            const deptOk = String(l.department || '').trim().toLowerCase() === String(stu.department || '').trim().toLowerCase();
+            const lYr = String(l.year || '').trim().toLowerCase();
+            const sYr = String(stu.year || '').trim().toLowerCase();
+            if (!deptOk) return false;
+            if (lYr !== sYr && lYr !== 'all years') return false;
           } else {
             if (isFaculty && !isLectureOwnedByCurrentFaculty(l)) return false;
             if (state.filters.timetableYear !== 'All' && l.year !== state.filters.timetableYear) return false;
@@ -4530,7 +5552,12 @@ function doGet(e) {
 
         const attByLec = new Map();
         if (isStudentView && stu) {
-          state.attendance.filter(a => a.studentId === stu.id).forEach(a => attByLec.set(a.lectureId, a.status));
+          const stuId = String(stu.id || '').trim();
+          const stuRoll = String(stu.rollNo || '').trim().toLowerCase();
+          state.attendance.filter(a =>
+            String(a.studentId || '').trim() === stuId ||
+            (stuRoll && String(a.rollNo || '').trim().toLowerCase() === stuRoll)
+          ).forEach(a => attByLec.set(a.lectureId, a.status));
         }
 
         return `
@@ -4557,6 +5584,9 @@ function doGet(e) {
                   ${YEARS.map(y => `<option value="${y}" ${state.filters.timetableYear === y ? 'selected' : ''}>${y}</option>`).join('')}
                 </select>
                 ${isAdmin ? `
+                  <button onclick="window.switchTab('faculty'); window.openFacultyFormModal();" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white hover:bg-stone-50 text-slate-800 border border-stone-300 rounded-lg">
+                    <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Add Faculty
+                  </button>
                   <button onclick="window.openAddLectureModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
                     <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Lecture
                   </button>
@@ -4679,12 +5709,15 @@ function doGet(e) {
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div class="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
               <div>
-                <h3 class="text-sm font-semibold text-slate-900">Export UTF-8 CSV &amp; 4-Sheet Excel Workbook</h3>
-                <p class="text-xs text-slate-500">Download clean UTF-8 CSV files or a combined 4-sheet XLSX file via SheetJS</p>
+                <h3 class="text-sm font-semibold text-slate-900">Export UTF-8 CSV &amp; Multi-Sheet Excel Workbook</h3>
+                <p class="text-xs text-slate-500">Download clean UTF-8 CSV files or a combined XLSX file via SheetJS</p>
               </div>
-              <div class="grid grid-cols-2 gap-2.5">
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                 <button onclick="window.exportStudentsCSV()" class="px-3 py-2.5 text-xs font-medium bg-stone-50 hover:bg-stone-100 border border-stone-200 rounded-lg text-slate-800 flex items-center justify-center gap-1.5">
                   <i data-lucide="download" class="w-3.5 h-3.5"></i> Students.csv
+                </button>
+                <button onclick="window.exportFacultyCSV()" class="px-3 py-2.5 text-xs font-medium bg-stone-50 hover:bg-stone-100 border border-stone-200 rounded-lg text-slate-800 flex items-center justify-center gap-1.5">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i> Faculty.csv
                 </button>
                 <button onclick="window.exportAttendanceCSV()" class="px-3 py-2.5 text-xs font-medium bg-stone-50 hover:bg-stone-100 border border-stone-200 rounded-lg text-slate-800 flex items-center justify-center gap-1.5">
                   <i data-lucide="download" class="w-3.5 h-3.5"></i> Attendance.csv
@@ -4697,7 +5730,7 @@ function doGet(e) {
                 </button>
               </div>
               <button onclick="window.exportFullXLSX()" class="w-full py-2.5 px-4 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg flex items-center justify-center gap-2">
-                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export 4-Sheet XLSX Workbook
+                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export Combined XLSX Workbook
               </button>
             </div>
 
@@ -4758,7 +5791,7 @@ function doGet(e) {
       // 11. STUDENT PORTAL VIEWS (Strictly Personal Data Only)
       // =========================================================================
       function renderStudentDashboard() {
-        const stu = state.students.find(s => s.id === state.session.userId);
+        const stu = getCurrentStudentRecord();
         if (!stu) {
           return `<div class="p-8 bg-white rounded-xl border border-stone-200 text-center text-sm text-slate-600">Your student profile was not found. Please contact the College Administrator.</div>`;
         }
@@ -4779,7 +5812,10 @@ function doGet(e) {
               <h2 class="text-lg font-bold text-slate-900 mt-0.5">${esc(stu.name)} <span class="font-mono text-sm font-medium text-slate-500">(${esc(stu.rollNo)})</span></h2>
               <p class="text-xs text-slate-600 mt-0.5">${esc(stu.department)} • ${esc(stu.year)} • Division ${esc(stu.division)}</p>
             </div>
-            <div class="flex items-center gap-3">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button type="button" onclick="window.manualFullSync()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-300 rounded-lg">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh
+              </button>
               <span class="px-3.5 py-1.5 rounded-full text-xs font-semibold border ${overall.category.badgeClass}">${esc(overall.category.label)}</span>
             </div>
           </div>
@@ -4879,12 +5915,14 @@ function doGet(e) {
       }
 
       function renderStudentHistoryTab() {
-        const stu = state.students.find(s => s.id === state.session.userId);
+        const stu = getCurrentStudentRecord();
         if (!stu) return '';
         const lecMap = new Map(state.timetable.map(l => [l.id, l]));
+        const stuId = String(stu.id || '').trim();
+        const stuRoll = String(stu.rollNo || '').trim().toLowerCase();
         const rows = state.attendance
-          .filter(a => a.studentId === stu.id)
-          .map(a => ({ ...a, lec: lecMap.get(a.lectureId) }))
+          .filter(a => String(a.studentId || '').trim() === stuId || (stuRoll && String(a.rollNo || '').trim().toLowerCase() === stuRoll))
+          .map(a => ({ ...a, lec: lecMap.get(a.lectureId) || (a.subject ? { date: a.date || '', subject: a.subject, facultyName: a.markedBy || 'Faculty', classroom: '—', startTime: '', endTime: '' } : null) }))
           .filter(a => a.lec)
           .sort((a, b) => safeCmp(b.lec.date, a.lec.date));
 
@@ -4913,7 +5951,7 @@ function doGet(e) {
                     <td class="px-4 py-3 font-semibold text-slate-900">${esc(r.lec.subject)}</td>
                     <td class="px-4 py-3 text-slate-600">${esc(r.lec.facultyName)}</td>
                     <td class="px-4 py-3 text-slate-600">${esc(r.lec.classroom)}</td>
-                    <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${esc(r.lec.startTime)} – ${esc(r.lec.endTime)}</td>
+                    <td class="px-4 py-3 text-slate-600 whitespace-nowrap">${r.lec.startTime && r.lec.endTime ? `${esc(r.lec.startTime)} – ${esc(r.lec.endTime)}` : '—'}</td>
                     <td class="px-4 py-3">
                       <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${r.status === 'Present' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}">${esc(r.status)}</span>
                     </td>
@@ -4940,6 +5978,7 @@ function doGet(e) {
         if (state.activeTab === 'dashboard') mainHtml = renderOverviewDashboard();
         else if (state.activeTab === 'defaulters') mainHtml = renderDefaultersTab();
         else if (state.activeTab === 'students' && role === 'admin') mainHtml = renderStudentsTab();
+        else if (state.activeTab === 'faculty' && role === 'admin') mainHtml = renderFacultyTab();
         else if (state.activeTab === 'take_attendance' && role === 'faculty') mainHtml = renderTakeAttendanceTab();
         else if (state.activeTab === 'attendance_logs') mainHtml = renderAttendanceLogsTab();
         else if (state.activeTab === 'timetable') mainHtml = renderTimetableTab(false);
@@ -5014,11 +6053,9 @@ function doGet(e) {
 
               <div class="flex items-center gap-2.5 shrink-0">
                 <div id="header-sync-badge"></div>
-                ${role !== 'student' ? `
-                  <button type="button" aria-label="Sync with Google Sheets" onclick="window.manualFullSync()" title="Sync with Google Sheets" class="p-2 rounded-lg border border-stone-300 text-slate-700 hover:bg-stone-100 hover:text-slate-900">
-                    <i data-lucide="refresh-cw" aria-hidden="true" class="w-4 h-4"></i>
-                  </button>
-                ` : ''}
+                <button type="button" aria-label="Sync with Google Sheets" onclick="window.manualFullSync()" title="${role === 'student' ? 'Refresh Latest Attendance' : 'Sync with Google Sheets'}" class="p-2 rounded-lg border border-stone-300 text-slate-700 hover:bg-stone-100 hover:text-slate-900">
+                  <i data-lucide="refresh-cw" aria-hidden="true" class="w-4 h-4"></i>
+                </button>
               </div>
             </header>
 
@@ -5054,7 +6091,7 @@ function doGet(e) {
           if (state.activeTab === 'dashboard') {
             requestAnimationFrame(renderAdminDashboardCharts);
           } else if (state.activeTab === 'student_dashboard') {
-            const stu = state.students.find(s => s.id === state.session.userId);
+            const stu = getCurrentStudentRecord();
             if (stu) requestAnimationFrame(() => renderStudentChart(stu));
           }
         }
@@ -5105,6 +6142,9 @@ function doGet(e) {
             if (role === 'student') {
               idLabel.textContent = 'Roll No. or Email';
               idInput.placeholder = 'Enter your Roll No. or Email';
+            } else if (role === 'faculty') {
+              idLabel.textContent = 'Faculty ID or Email';
+              idInput.placeholder = 'Enter Faculty ID (e.g. FAC101) or Email';
             } else {
               idLabel.textContent = 'Email Address';
               idInput.placeholder = 'Enter your institutional email';
@@ -5133,6 +6173,9 @@ function doGet(e) {
         render();
         if (window.EduPulseAnalytics) {
           window.EduPulseAnalytics.track('tab_view', { tab: tabId });
+        }
+        if ((state.session?.role === 'student' || (state.session?.role === 'faculty' && !state.settings.pendingSync)) && isAppsScriptConfigured() && state.session?.token && !state.syncing) {
+          pullFromAppsScript(true).then(pulled => { if (pulled) render(); });
         }
       };
 
@@ -5202,11 +6245,14 @@ function doGet(e) {
       window.openStudentFormModal = openStudentFormModal;
       window.openStudentProfileModal = openStudentProfileModal;
       window.deleteStudent = deleteStudent;
+      window.openFacultyFormModal = openFacultyFormModal;
+      window.deleteFaculty = deleteFaculty;
       window.openAddLectureModal = openAddLectureModal;
       window.deleteLecture = deleteLecture;
       window.logout = logout;
 
       window.exportStudentsCSV = exportStudentsCSV;
+      window.exportFacultyCSV = exportFacultyCSV;
       window.exportAttendanceCSV = exportAttendanceCSV;
       window.exportTimetableCSV = exportTimetableCSV;
       window.exportDefaultersCSV = exportDefaultersCSV;
@@ -5241,6 +6287,15 @@ function doGet(e) {
       };
 
       window.manualFullSync = async () => {
+        if (state.session?.role === 'student') {
+          if (!isAppsScriptConfigured()) {
+            showToast('Apps Script URL not configured yet.', 'warning');
+            return;
+          }
+          const pulled = await pullFromAppsScript(false);
+          if (pulled) render();
+          return;
+        }
         const inputScriptUrl = document.getElementById('cfg-apps-script-url')?.value.trim();
         const inputSheetUrl = document.getElementById('cfg-sheet-url')?.value.trim();
         if (inputScriptUrl) {
@@ -5456,6 +6511,18 @@ function doGet(e) {
           }
         }
       }
+
+      document.addEventListener('visibilitychange', () => {
+        if (
+          document.visibilityState === 'visible' &&
+          (state.session?.role === 'student' || (state.session?.role === 'faculty' && !state.settings.pendingSync)) &&
+          isAppsScriptConfigured() &&
+          state.session?.token &&
+          !state.syncing
+        ) {
+          pullFromAppsScript(true).then(pulled => { if (pulled) render(); });
+        }
+      });
 
       if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);
