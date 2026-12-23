@@ -155,6 +155,7 @@
       // =========================================================================
       const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyq7z_QIZse4lDYV8_D-VyhxsVCrIpgyrN8ZyUsPV_aDuOlub0WKXA2Tcivs-AURiR09g/exec';
       const DEFAULT_GOOGLE_SHEET_URL = '';
+      const REQUIRED_APPS_SCRIPT_VERSION = 3;
 
       const YEARS = ['First Year', 'Second Year', 'Third Year'];
       const DEPARTMENTS = ['BSc IT', 'BSc CS', 'BCA', 'BCom'];
@@ -309,7 +310,8 @@
           googleSheetUrl: DEFAULT_GOOGLE_SHEET_URL,
           lastSyncedAt: null,
           lastSyncStatus: 'Not synced',
-          pendingSync: false
+          pendingSync: false,
+          serverApiVersion: null
         },
         session: null,
         activeTab: 'dashboard',
@@ -408,6 +410,14 @@
           }
         } catch (_) { }
         sanitizeStateRecords();
+        // Clean up untouched empty-password demo placeholder faculty rows if left over in cache
+        const legacySeedEmails = new Set(['faculty@college.edu', 'r.kapoor@college.edu', 's.menon@college.edu', 'a.kulkarni@college.edu']);
+        const legacySeedIds = new Set(['FAC-01', 'FAC-02', 'FAC-03', 'FAC-04']);
+        const beforeFacLen = state.faculty.length;
+        state.faculty = state.faculty.filter(f =>
+          !(legacySeedIds.has(f.id) && legacySeedEmails.has(f.email) && !f.passwordHash)
+        );
+        if (state.faculty.length !== beforeFacLen) saveCollection('faculty');
         if (state.session) {
           state.activeTab = state.session.role === 'student' ? 'student_dashboard' : 'dashboard';
         }
@@ -1075,6 +1085,7 @@
       }
 
       let pendingPushPromise = null;
+      let pushQueueDirty = false;
 
       async function pushToAppsScript(silent = false) {
         if (state.session?.role === 'student') {
@@ -1093,47 +1104,67 @@
           return false;
         }
 
+        if (pendingPushPromise) {
+          pushQueueDirty = true;
+          return pendingPushPromise;
+        }
+
+        const singlePushAttempt = async () => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 20000);
+
+          const res = await fetch(state.settings.appsScriptUrl.trim(), {
+            method: 'POST',
+            // text/plain avoids CORS preflight on Google Apps Script web apps
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(buildSyncPayload()),
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          let resData = null;
+          try {
+            resData = await res.json();
+            if (resData && resData.unauthorized) {
+              state.settings.lastSyncStatus = 'Session expired on server';
+              saveCollection('settings');
+              if (state.session) {
+                state.session.token = '';
+                saveCollection('session');
+              }
+              if (!silent) showToast('Server session expired. Please sign in again to sync.', 'warning');
+              return false;
+            }
+            if (resData && resData.ok === false) throw new Error(resData.error || 'Apps Script error');
+          } catch (parseErr) {
+            if (parseErr instanceof SyntaxError) throw new Error('Invalid response from Apps Script');
+            throw parseErr;
+          }
+          state.settings.serverApiVersion = Number(resData?.apiVersion || 1);
+          state.settings.pendingSync = false;
+          state.settings.lastSyncedAt = new Date().toLocaleString();
+          state.settings.lastSyncStatus = 'Synced (Push OK)';
+          saveCollection('settings');
+          return true;
+        };
+
         const runPush = async () => {
           state.syncing = true;
           updateSyncBadgeUI();
+          let lastOk = false;
 
           try {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 8000);
+            do {
+              pushQueueDirty = false;
+              lastOk = await singlePushAttempt();
+              if (!lastOk) break;
+            } while (pushQueueDirty);
 
-            const res = await fetch(state.settings.appsScriptUrl.trim(), {
-              method: 'POST',
-              // text/plain avoids CORS preflight on Google Apps Script web apps
-              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: JSON.stringify(buildSyncPayload()),
-              signal: controller.signal
-            });
-            clearTimeout(timer);
-
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            try {
-              const resData = await res.json();
-              if (resData && resData.unauthorized) {
-                state.settings.lastSyncStatus = 'Session expired on server';
-                saveCollection('settings');
-                if (state.session) {
-                  state.session.token = '';
-                  saveCollection('session');
-                }
-                if (!silent) showToast('Server session expired. Please sign in again to sync.', 'warning');
-                return false;
-              }
-              if (resData && resData.ok === false) throw new Error(resData.error || 'Apps Script error');
-            } catch (parseErr) {
-              if (parseErr instanceof SyntaxError) throw new Error('Invalid response from Apps Script');
-              throw parseErr;
+            if (lastOk && !silent) {
+              showToast('Synced Students, Faculty, Attendance & Timetable to Google Sheets.', 'success');
             }
-            state.settings.pendingSync = false;
-            state.settings.lastSyncedAt = new Date().toLocaleString();
-            state.settings.lastSyncStatus = 'Synced (Push OK)';
-            saveCollection('settings');
-            if (!silent) showToast('Synced Students, Attendance, Timetable & Defaulters to Google Sheets.', 'success');
-            return true;
+            return lastOk;
           } catch (err) {
             state.settings.lastSyncStatus = `Push pending/offline (${err.message})`;
             saveCollection('settings');
@@ -1143,6 +1174,9 @@
             state.syncing = false;
             pendingPushPromise = null;
             updateSyncBadgeUI();
+            if (state.session?.role === 'admin' && state.settings.serverApiVersion !== null && state.settings.serverApiVersion < REQUIRED_APPS_SCRIPT_VERSION) {
+              render(true);
+            }
           }
         };
 
@@ -1163,7 +1197,7 @@
 
         try {
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 6500);
+          const timer = setTimeout(() => controller.abort(), 15000);
           const sep = state.settings.appsScriptUrl.includes('?') ? '&' : '?';
           const url = `${state.settings.appsScriptUrl.trim()}${sep}action=getAll&token=${encodeURIComponent(state.session.token)}&_t=${Date.now()}`;
 
@@ -1270,6 +1304,7 @@
               saveCollection('auditLogs');
             }
 
+            state.settings.serverApiVersion = Number(data.apiVersion || (Array.isArray(data.faculty) ? 2 : 1));
             state.settings.lastSyncedAt = new Date().toLocaleString();
             state.settings.lastSyncStatus = 'Synced (Pull OK)';
             sanitizeStateRecords();
@@ -2155,6 +2190,7 @@ function doPost(e) {
         cache.put(rlKey, String(rlCount + 1), 60);
         return jsonResp({
           ok: false,
+          apiVersion: 3,
           error: role === 'faculty'
             ? 'Invalid faculty password, or your account has not been added by the College Administrator.'
             : 'Invalid credentials.'
@@ -2164,7 +2200,7 @@ function doPost(e) {
       cache.remove(rlKey);
       var token = Utilities.getUuid() + '-' + Utilities.getUuid();
       saveSessionToken(token, session);
-      return jsonResp({ ok: true, token: token, user: session, session: session });
+      return jsonResp({ ok: true, apiVersion: 3, token: token, user: session, session: session });
     }
 
     // 2. Logout
@@ -2284,125 +2320,131 @@ function doPost(e) {
       return jsonResp({ ok: false, error: 'Forbidden: students cannot modify records.' });
     }
 
-    var ss2 = SpreadsheetApp.getActiveSpreadsheet();
-    if (session.role === 'faculty') {
-      var activeFacSync = findActiveFacultyInSheet(ss2, session.email, session.userId);
-      if (!activeFacSync) {
-        removeSessionToken(payload.token);
-        return jsonResp({ ok: false, unauthorized: true, error: 'Access revoked: your faculty account is no longer in the Admin Faculty list.' });
-      }
-      session.userId = activeFacSync.id;
-      session.name = activeFacSync.name;
-      session.email = activeFacSync.email;
-    }
-
-    // Only Admin can modify Students sheet; preserve existing password hashes when masked
-    if (session.role === 'admin') {
-      var existingStuMap = {};
-      readSheetObjects(ss2, 'Students', function(r) {
-        existingStuMap[r[0]] = r[4];
-      });
-      var stuHeaders = ['ID', 'Roll No', 'Name', 'Email', 'Password', 'Department', 'Year', 'Division'];
-      var stuRows = (payload.students || []).map(function(s) {
-        var pwCell = String(s.password || '');
-        if (!pwCell || pwCell === '••••••••') {
-          pwCell = existingStuMap[s.id] || '';
-        } else if (pwCell.indexOf('sha256:') !== 0) {
-          pwCell = 'sha256:' + sha256HexServer(pwCell);
+    var lock = LockService.getScriptLock();
+    lock.waitLock(25000);
+    try {
+      var ss2 = SpreadsheetApp.getActiveSpreadsheet();
+      if (session.role === 'faculty') {
+        var activeFacSync = findActiveFacultyInSheet(ss2, session.email, session.userId);
+        if (!activeFacSync) {
+          removeSessionToken(payload.token);
+          return jsonResp({ ok: false, apiVersion: 3, unauthorized: true, error: 'Access revoked: your faculty account is no longer in the Admin Faculty list.' });
         }
-        return [s.id, s.rollNo, s.name, s.email, pwCell, s.department, s.year, s.division];
-      });
-      writeTable(ss2, 'Students', stuHeaders, stuRows);
+        session.userId = activeFacSync.id;
+        session.name = activeFacSync.name;
+        session.email = activeFacSync.email;
+      }
 
-      if (Array.isArray(payload.faculty)) {
-        var existingFacMap = {};
-        var existingFacByEmail = {};
-        readSheetObjects(ss2, 'Faculty', function(r) {
-          existingFacMap[String(r[0] || '').trim()] = r[3];
-          var em = String(r[2] || '').trim().toLowerCase();
-          if (em) existingFacByEmail[em] = r[3];
+      // Only Admin can modify Students sheet; preserve existing password hashes when masked
+      if (session.role === 'admin') {
+        var existingStuMap = {};
+        readSheetObjects(ss2, 'Students', function(r) {
+          existingStuMap[r[0]] = r[4];
         });
-        var facHeaders = ['ID', 'Name', 'Email', 'Password', 'Department', 'Subjects'];
-        var facRows = payload.faculty.map(function(f) {
-          var pwCell = String(f.password || '');
+        var stuHeaders = ['ID', 'Roll No', 'Name', 'Email', 'Password', 'Department', 'Year', 'Division'];
+        var stuRows = (payload.students || []).map(function(s) {
+          var pwCell = String(s.password || '');
           if (!pwCell || pwCell === '••••••••') {
-            var emKey = String(f.email || '').trim().toLowerCase();
-            pwCell = existingFacMap[String(f.id || '').trim()] || (emKey ? existingFacByEmail[emKey] : '') || '';
+            pwCell = existingStuMap[s.id] || '';
           } else if (pwCell.indexOf('sha256:') !== 0) {
             pwCell = 'sha256:' + sha256HexServer(pwCell);
           }
-          var subjStr = Array.isArray(f.subjects) ? f.subjects.join(', ') : String(f.subjects || '');
-          return [f.id, f.name, f.email, pwCell, f.department || 'BSc IT', subjStr];
+          return [s.id, s.rollNo, s.name, s.email, pwCell, s.department, s.year, s.division];
         });
-        writeTable(ss2, 'Faculty', facHeaders, facRows);
-      }
-    }
+        writeTable(ss2, 'Students', stuHeaders, stuRows);
 
-    // Timetable: ONLY Admin can modify Timetable sheet; Faculty cannot add or delete lectures
-    var ttHeaders = ['ID', 'Subject Name', 'Faculty Name', 'Classroom', 'Department', 'Year', 'Lecture Date', 'Start Time', 'End Time', 'Duration (hrs)', 'Created By', 'Faculty ID'];
-    var finalTimetable = [];
-    if (session.role === 'admin') {
-      finalTimetable = payload.timetable || [];
-      var ttRows = finalTimetable.map(function(l) {
-        return [l.id, l.subject, l.facultyName, l.classroom, l.department, l.year, l.date, l.startTime, l.endTime, l.durationHours, l.createdBy || '', l.facultyId || ''];
-      });
-      writeTable(ss2, 'Timetable', ttHeaders, ttRows);
-    } else {
-      finalTimetable = readSheetObjects(ss2, 'Timetable', function(r) {
-        return { id: r[0], subject: r[1], facultyName: r[2], classroom: r[3], department: r[4], year: r[5], date: r[6], startTime: r[7], endTime: r[8], durationHours: Number(r[9]) || 1, createdBy: r[10] || '', facultyId: r[11] || '' };
-      });
-    }
-
-    // Attendance: Faculty can only modify attendance for lectures assigned to them
-    var attHeaders = ['ID', 'Lecture ID', 'Student ID', 'Roll No', 'Student Name', 'Subject', 'Lecture Date', 'Status', 'Marked By', 'Marked At'];
-    var finalAtt = payload.attendance || [];
-    if (session.role === 'faculty') {
-      var ownedLecIds = {};
-      finalTimetable.forEach(function(l) {
-        if (isLectureOwnedByFacultyServer(l, session)) {
-          ownedLecIds[String(l.id || '').trim()] = true;
+        if (Array.isArray(payload.faculty)) {
+          var existingFacMap = {};
+          var existingFacByEmail = {};
+          readSheetObjects(ss2, 'Faculty', function(r) {
+            existingFacMap[String(r[0] || '').trim()] = r[3];
+            var em = String(r[2] || '').trim().toLowerCase();
+            if (em) existingFacByEmail[em] = r[3];
+          });
+          var facHeaders = ['ID', 'Name', 'Email', 'Password', 'Department', 'Subjects'];
+          var facRows = payload.faculty.map(function(f) {
+            var pwCell = String(f.password || '');
+            if (!pwCell || pwCell === '••••••••') {
+              var emKey = String(f.email || '').trim().toLowerCase();
+              pwCell = existingFacMap[String(f.id || '').trim()] || (emKey ? existingFacByEmail[emKey] : '') || '';
+            } else if (pwCell.indexOf('sha256:') !== 0) {
+              pwCell = 'sha256:' + sha256HexServer(pwCell);
+            }
+            var subjStr = Array.isArray(f.subjects) ? f.subjects.join(', ') : String(f.subjects || '');
+            return [f.id, f.name, f.email, pwCell, f.department || 'BSc IT', subjStr];
+          });
+          writeTable(ss2, 'Faculty', facHeaders, facRows);
         }
+      }
+
+      // Timetable: ONLY Admin can modify Timetable sheet; Faculty cannot add or delete lectures
+      var ttHeaders = ['ID', 'Subject Name', 'Faculty Name', 'Classroom', 'Department', 'Year', 'Lecture Date', 'Start Time', 'End Time', 'Duration (hrs)', 'Created By', 'Faculty ID'];
+      var finalTimetable = [];
+      if (session.role === 'admin') {
+        finalTimetable = payload.timetable || [];
+        var ttRows = finalTimetable.map(function(l) {
+          return [l.id, l.subject, l.facultyName, l.classroom, l.department, l.year, l.date, l.startTime, l.endTime, l.durationHours, l.createdBy || '', l.facultyId || ''];
+        });
+        writeTable(ss2, 'Timetable', ttHeaders, ttRows);
+      } else {
+        finalTimetable = readSheetObjects(ss2, 'Timetable', function(r) {
+          return { id: r[0], subject: r[1], facultyName: r[2], classroom: r[3], department: r[4], year: r[5], date: r[6], startTime: r[7], endTime: r[8], durationHours: Number(r[9]) || 1, createdBy: r[10] || '', facultyId: r[11] || '' };
+        });
+      }
+
+      // Attendance: Faculty can only modify attendance for lectures assigned to them
+      var attHeaders = ['ID', 'Lecture ID', 'Student ID', 'Roll No', 'Student Name', 'Subject', 'Lecture Date', 'Status', 'Marked By', 'Marked At'];
+      var finalAtt = payload.attendance || [];
+      if (session.role === 'faculty') {
+        var ownedLecIds = {};
+        finalTimetable.forEach(function(l) {
+          if (isLectureOwnedByFacultyServer(l, session)) {
+            ownedLecIds[String(l.id || '').trim()] = true;
+          }
+        });
+        var existingAtt = readSheetObjects(ss2, 'Attendance', function(r) {
+          return { id: r[0], lectureId: r[1], studentId: r[2], rollNo: r[3], studentName: r[4], subject: r[5], date: r[6], status: r[7], markedBy: r[8], markedAt: r[9] };
+        });
+        var preservedAtt = existingAtt.filter(function(a) { return !ownedLecIds[String(a.lectureId || '').trim()]; });
+        var ownAtt = finalAtt.filter(function(a) { return !!ownedLecIds[String(a.lectureId || '').trim()]; });
+        finalAtt = ownAtt.concat(preservedAtt);
+      }
+      var attRows = finalAtt.map(function(a) {
+        return [a.id, a.lectureId, a.studentId, a.rollNo, a.studentName, a.subject, a.date, a.status, a.markedBy, a.markedAt];
       });
-      var existingAtt = readSheetObjects(ss2, 'Attendance', function(r) {
-        return { id: r[0], lectureId: r[1], studentId: r[2], rollNo: r[3], studentName: r[4], subject: r[5], date: r[6], status: r[7], markedBy: r[8], markedAt: r[9] };
+      writeTable(ss2, 'Attendance', attHeaders, attRows);
+
+      // Defaulters summary
+      var defHeaders = ['Student ID', 'Roll No', 'Name', 'Department', 'Year', 'Division', 'Present', 'Total Lectures', 'Percentage', 'Defaulter Category', 'Consecutive Needed (>75%)'];
+      var defRows = (payload.defaulters || []).map(function(d) {
+        return [d['Student ID'], d['Roll No'], d['Name'], d['Department'], d['Year'], d['Division'], d['Present'], d['Total Lectures'], d['Percentage'], d['Defaulter Category'], d['Consecutive Needed (>75%)']];
       });
-      var preservedAtt = existingAtt.filter(function(a) { return !ownedLecIds[String(a.lectureId || '').trim()]; });
-      var ownAtt = finalAtt.filter(function(a) { return !!ownedLecIds[String(a.lectureId || '').trim()]; });
-      finalAtt = ownAtt.concat(preservedAtt);
+      writeTable(ss2, 'Defaulters', defHeaders, defRows);
+
+      // Append-only AuditLog (merged by ID, newest first)
+      var auditHeaders = ['ID', 'Timestamp', 'Actor Role', 'Actor Name', 'Action', 'Target ID', 'Summary'];
+      var existingAud = readSheetObjects(ss2, 'AuditLog', function(r) {
+        return { id: r[0], timestamp: r[1], actorRole: r[2], actorName: r[3], action: r[4], targetId: r[5], summary: r[6] };
+      });
+      var audMap = {};
+      existingAud.forEach(function(a) { if (a.id) audMap[a.id] = a; });
+      (payload.auditLogs || []).forEach(function(a) {
+        if (a && a.id && !audMap[a.id]) audMap[a.id] = a;
+      });
+      var mergedAud = Object.keys(audMap).map(function(k) { return audMap[k]; });
+      mergedAud.sort(function(a, b) {
+        var ta = String(a.timestamp || ''), tb = String(b.timestamp || '');
+        return tb > ta ? 1 : (tb < ta ? -1 : 0);
+      });
+      var audRows = mergedAud.slice(0, 1000).map(function(a) {
+        return [a.id, a.timestamp, a.actorRole, a.actorName, a.action, a.targetId, a.summary];
+      });
+      writeTable(ss2, 'AuditLog', auditHeaders, audRows);
+
+      return jsonResp({ ok: true, apiVersion: 3, syncedAt: new Date().toISOString() });
+    } finally {
+      lock.releaseLock();
     }
-    var attRows = finalAtt.map(function(a) {
-      return [a.id, a.lectureId, a.studentId, a.rollNo, a.studentName, a.subject, a.date, a.status, a.markedBy, a.markedAt];
-    });
-    writeTable(ss2, 'Attendance', attHeaders, attRows);
-
-    // Defaulters summary
-    var defHeaders = ['Student ID', 'Roll No', 'Name', 'Department', 'Year', 'Division', 'Present', 'Total Lectures', 'Percentage', 'Defaulter Category', 'Consecutive Needed (>75%)'];
-    var defRows = (payload.defaulters || []).map(function(d) {
-      return [d['Student ID'], d['Roll No'], d['Name'], d['Department'], d['Year'], d['Division'], d['Present'], d['Total Lectures'], d['Percentage'], d['Defaulter Category'], d['Consecutive Needed (>75%)']];
-    });
-    writeTable(ss2, 'Defaulters', defHeaders, defRows);
-
-    // Append-only AuditLog (merged by ID, newest first)
-    var auditHeaders = ['ID', 'Timestamp', 'Actor Role', 'Actor Name', 'Action', 'Target ID', 'Summary'];
-    var existingAud = readSheetObjects(ss2, 'AuditLog', function(r) {
-      return { id: r[0], timestamp: r[1], actorRole: r[2], actorName: r[3], action: r[4], targetId: r[5], summary: r[6] };
-    });
-    var audMap = {};
-    existingAud.forEach(function(a) { if (a.id) audMap[a.id] = a; });
-    (payload.auditLogs || []).forEach(function(a) {
-      if (a && a.id && !audMap[a.id]) audMap[a.id] = a;
-    });
-    var mergedAud = Object.keys(audMap).map(function(k) { return audMap[k]; });
-    mergedAud.sort(function(a, b) {
-      var ta = String(a.timestamp || ''), tb = String(b.timestamp || '');
-      return tb > ta ? 1 : (tb < ta ? -1 : 0);
-    });
-    var audRows = mergedAud.slice(0, 1000).map(function(a) {
-      return [a.id, a.timestamp, a.actorRole, a.actorName, a.action, a.targetId, a.summary];
-    });
-    writeTable(ss2, 'AuditLog', auditHeaders, audRows);
-
-    return jsonResp({ ok: true, syncedAt: new Date().toISOString() });
   } catch (err) {
     Logger.log(err);
     return jsonResp({ ok: false, error: 'Server error (' + (err && err.name ? err.name : 'Error') + '). Check Apps Script deployment & permissions.' });
@@ -2522,7 +2564,7 @@ function doGet(e) {
       });
     }
 
-    return jsonResp({ ok: true, students: students, faculty: faculty, timetable: timetable, attendance: attendance, auditLogs: auditLogs });
+    return jsonResp({ ok: true, apiVersion: 3, students: students, faculty: faculty, timetable: timetable, attendance: attendance, auditLogs: auditLogs });
   } catch (err) {
     Logger.log(err);
     return jsonResp({ ok: false, error: 'Failed to load data from server.' });
@@ -2962,7 +3004,7 @@ function doGet(e) {
           }
 
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 10000);
+          const timer = setTimeout(() => controller.abort(), 15000);
           const res = await fetch(state.settings.appsScriptUrl.trim(), {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -2979,6 +3021,8 @@ function doGet(e) {
           const serverUser = data && (data.user || data.session);
           if (data && data.ok && data.token && serverUser) {
             clearLoginRateLimit();
+            state.settings.serverApiVersion = Number(data.apiVersion || 1);
+            saveCollection('settings');
             state.session = { ...serverUser, token: data.token };
             state.activeTab = state.session.role === 'student' ? 'student_dashboard' : 'dashboard';
             saveCollection('session');
@@ -2999,7 +3043,11 @@ function doGet(e) {
             const qEl = document.getElementById('login-challenge-q');
             if (qEl) qEl.textContent = ch.question;
           }
-          showToast((data && data.error) || (rl.count >= MAX_LOGIN_ATTEMPTS ? 'Too many failed attempts. Locked for 1 minute.' : 'Invalid credentials.'), 'error');
+          let errMsg = (data && data.error) || (rl.count >= MAX_LOGIN_ATTEMPTS ? 'Too many failed attempts. Locked for 1 minute.' : 'Invalid credentials.');
+          if (role === 'faculty' && Number(data?.apiVersion || 1) < REQUIRED_APPS_SCRIPT_VERSION) {
+            errMsg = `Google Apps Script server is running an old version (v${Number(data?.apiVersion || 1)}). Admin must deploy the latest Code.gs New version in Google Sheets first.`;
+          }
+          showToast(errMsg, 'error');
         } catch (err) {
           resetLoginBtn();
           showToast(`Unable to reach authentication server: ${err.message}`, 'error');
@@ -3514,9 +3562,14 @@ function doGet(e) {
             showToast(`Created student account for ${name} (${rollNo}).`, 'success');
           }
 
-          saveAllData(true);
+          const syncProm = saveAllData(true);
           closeModal();
           render();
+          if (isAppsScriptConfigured() && state.session?.token) {
+            syncProm.then(ok => {
+              if (!ok) showToast(`Student saved locally, but Google Sheets sync failed (${state.settings.lastSyncStatus}).`, 'warning');
+            });
+          }
         };
       }
 
@@ -3904,9 +3957,14 @@ function doGet(e) {
             showToast(`Created Faculty "${name}" — Login with ID "${facCodeId}" or Email "${email}".`, 'success');
           }
 
-          saveAllData(true);
+          const syncProm = saveAllData(true);
           closeModal();
           render();
+          if (isAppsScriptConfigured() && state.session?.token) {
+            syncProm.then(ok => {
+              if (!ok) showToast(`Faculty saved locally, but Google Sheets sync failed (${state.settings.lastSyncStatus}).`, 'warning');
+            });
+          }
         };
       }
 
@@ -4250,10 +4308,15 @@ function doGet(e) {
           });
           logAuditEvent('LECTURE_CREATE', lecId, `Scheduled ${subject} (${year}) on ${date}`);
 
-          saveAllData(true);
+          const syncProm = saveAllData(true);
           closeModal();
           render();
           showToast(`Scheduled "${subject}" (${year}) on ${date}. Reflected across Admin & Student portals.`, 'success');
+          if (isAppsScriptConfigured() && state.session?.token) {
+            syncProm.then(ok => {
+              if (!ok) showToast(`Lecture saved locally, but Google Sheets sync failed (${state.settings.lastSyncStatus}).`, 'warning');
+            });
+          }
         };
       }
 
@@ -6060,6 +6123,19 @@ function doGet(e) {
             </header>
 
             <main class="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+              ${role === 'admin' && state.settings.serverApiVersion !== null && state.settings.serverApiVersion < REQUIRED_APPS_SCRIPT_VERSION ? `
+                <div class="mb-5 p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div class="text-xs leading-relaxed">
+                    <div class="font-bold text-sm text-amber-900">Apps Script Update Required (Running v${esc(String(state.settings.serverApiVersion))}, v${REQUIRED_APPS_SCRIPT_VERSION} needed)</div>
+                    <p class="mt-0.5 text-amber-900">Your Google Sheets Apps Script is still running an older deployment. Copy the new script below and click <strong>Deploy &rarr; Manage deployments &rarr; Edit &rarr; Version: New version &rarr; Deploy</strong> so Faculty login, Lectures, and Attendance sync to Google Sheets.</p>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <button type="button" onclick="window.copyAppsScriptCode()" class="px-3 py-1.5 text-xs font-semibold bg-amber-900 hover:bg-amber-950 text-white rounded-lg">Copy Apps Script Code</button>
+                    <button type="button" onclick="window.switchTab('sheets_sync')" class="px-3 py-1.5 text-xs font-medium bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg">Setup Guide</button>
+                    <button type="button" onclick="window.manualFullSync()" class="px-3 py-1.5 text-xs font-medium bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg">Re-Check Sync</button>
+                  </div>
+                </div>
+              ` : ''}
               ${mainHtml}
             </main>
           </div>
