@@ -143,6 +143,9 @@
   <div id="toast-container"
     class="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
 
+  <!-- Smart ERP Assistant Container (Admin & Faculty Only) -->
+  <div id="assistant-root"></div>
+
   <!-- Modal Container -->
   <div id="modal-container" class="fixed inset-0 z-[90] hidden"></div>
 
@@ -318,6 +321,11 @@
         mobileSidebarOpen: false,
         syncing: false,
         charts: {},
+        assistant: {
+          open: false,
+          messages: [],
+          draft: ''
+        },
 
         // View-specific UI filters
         filters: {
@@ -835,7 +843,7 @@
       }
 
       function computeStudentMetrics(student, options = {}) {
-        const { weekKey = 'All', subjectFilter = 'All' } = options;
+        const { weekKey = 'All', subjectFilter = 'All', facultyOnly = false } = options;
         const lectureMap = new Map(state.timetable.map(l => [l.id, l]));
         const stuId = String(student?.id || '').trim();
         const stuRoll = String(student?.rollNo || '').trim().toLowerCase();
@@ -846,6 +854,7 @@
           const matchesStudent = (stuId && recStuId === stuId) || (stuRoll && recRoll && recRoll === stuRoll);
           if (!matchesStudent) return false;
           const lec = lectureMap.get(rec.lectureId);
+          if (facultyOnly && (!lec || !isLectureOwnedByCurrentFaculty(lec))) return false;
           const subj = (lec && lec.subject) || String(rec.subject || '').trim();
           const lecDate = (lec && lec.date) || String(rec.date || '').trim();
           if (!lec && !subj) return false;
@@ -1002,9 +1011,9 @@
         return Boolean(url && url !== '[YOUR_APPS_SCRIPT_WEB_APP_URL]' && /^https?:\/\//i.test(url));
       }
 
-      function buildDefaultersExportRows() {
+      function buildDefaultersExportRows(facultyOnly = false) {
         return state.students.map(stu => {
-          const m = computeStudentMetrics(stu);
+          const m = computeStudentMetrics(stu, { facultyOnly });
           return {
             'Student ID': stu.id,
             'Roll No': stu.rollNo,
@@ -1399,7 +1408,8 @@
       }
 
       function exportDefaultersCSV() {
-        const data = buildDefaultersExportRows();
+        const isFaculty = state.session?.role === 'faculty';
+        const data = buildDefaultersExportRows(isFaculty);
         const headers = Object.keys(data[0] || {
           'Student ID': '', 'Roll No': '', 'Name': '', 'Department': '', 'Year': '',
           'Division': '', 'Present': '', 'Total Lectures': '', 'Percentage': '',
@@ -1415,6 +1425,7 @@
           return;
         }
         const wb = XLSX.utils.book_new();
+        const isFaculty = state.session?.role === 'faculty';
 
         const sanitizeRowObj = (obj) => {
           const out = {};
@@ -1425,7 +1436,7 @@
         };
 
         const stuRows = state.students.map(s => sanitizeRowObj({
-          ID: s.id, 'Roll No': s.rollNo, Name: s.name, Email: s.email,
+          ID: s.id, 'Roll No': s.rollNo, Name: s.name, Email: isFaculty ? '' : s.email,
           Password: '••••••••', Department: s.department, Year: s.year, Division: s.division
         }));
         const facRows = state.faculty.map(f => sanitizeRowObj({
@@ -1434,7 +1445,10 @@
         }));
         const lecMap = new Map(state.timetable.map(l => [l.id, l]));
         const stuMap = new Map(state.students.map(s => [s.id, s]));
-        const attRows = state.attendance.map(a => {
+        const scopedAtt = isFaculty
+          ? state.attendance.filter(a => isLectureOwnedByCurrentFaculty(lecMap.get(a.lectureId)))
+          : state.attendance;
+        const attRows = scopedAtt.map(a => {
           const lec = lecMap.get(a.lectureId);
           const stu = stuMap.get(a.studentId);
           return sanitizeRowObj({
@@ -1444,13 +1458,14 @@
             Status: a.status, 'Marked By': a.markedBy, 'Marked At': a.markedAt
           });
         });
-        const ttRows = state.timetable.map(l => sanitizeRowObj({
+        const scopedTt = isFaculty ? state.timetable.filter(l => isLectureOwnedByCurrentFaculty(l)) : state.timetable;
+        const ttRows = scopedTt.map(l => sanitizeRowObj({
           ID: l.id, 'Subject Name': l.subject, 'Faculty Name': l.facultyName,
           Classroom: l.classroom, Department: l.department, Year: l.year,
           'Lecture Date': l.date, 'Start Time': l.startTime, 'End Time': l.endTime,
           'Duration (hrs)': l.durationHours, 'Created By': l.createdBy || ''
         }));
-        const defRows = buildDefaultersExportRows().map(sanitizeRowObj);
+        const defRows = buildDefaultersExportRows(isFaculty).map(sanitizeRowObj);
 
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(stuRows), 'Students');
         if (state.session?.role === 'admin') {
@@ -3070,6 +3085,7 @@ function doGet(e) {
         state.session = null;
         state.filters.attendanceLectureId = '';
         state.filters.attendanceDraft = {};
+        state.assistant = { open: false, messages: [], draft: '' };
         localStorage.removeItem(STORAGE_KEYS.session);
         destroyAllCharts();
         showToast('You have been signed out.', 'info');
@@ -3161,44 +3177,6 @@ function doGet(e) {
             }
           });
         }
-      }
-
-      function renderStudentChart(student) {
-        if (typeof Chart === 'undefined') return;
-        destroyAllCharts();
-        const canvas = document.getElementById('chart-student-subjects');
-        if (!canvas) return;
-
-        const metrics = computeStudentMetrics(student, { weekKey: state.filters.studentPortalWeek });
-        const labels = metrics.subjects.map(s => s.subject);
-        const data = metrics.subjects.map(s => s.percentage);
-        const colors = metrics.subjects.map(s => s.category.barColor);
-
-        state.charts.stuSubj = new Chart(canvas, {
-          type: 'bar',
-          data: {
-            labels,
-            datasets: [{
-              label: 'Your Attendance %',
-              data,
-              backgroundColor: colors,
-              borderRadius: 6,
-              maxBarThickness: 44
-            }]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            scales: {
-              y: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' }, grid: { color: '#f1f5f9' } },
-              x: { grid: { display: false }, ticks: { font: { size: 11 } } }
-            },
-            plugins: {
-              legend: { display: false },
-              tooltip: { callbacks: { label: ctx => `${ctx.parsed.y}%` } }
-            }
-          }
-        });
       }
 
       // =========================================================================
@@ -5866,20 +5844,54 @@ function doGet(e) {
           matchesThresholdFilter(sub.percentage, sub.total, state.filters.studentPortalThreshold)
         );
 
+        const isNoData = overall.total === 0;
+        const isDefaulter = overall.total > 0 && overall.percentage <= 75;
+        const profileCardTone = isNoData
+          ? 'bg-white border-stone-200'
+          : (isDefaulter ? 'bg-red-50 border-red-300' : 'bg-emerald-50 border-emerald-300');
+        const statusIconWrap = isNoData
+          ? 'bg-stone-100 border-stone-300 text-slate-600'
+          : (isDefaulter ? 'bg-red-100 border-red-300 text-red-700' : 'bg-emerald-100 border-emerald-300 text-emerald-700');
+        const statusIconName = isNoData
+          ? 'clock'
+          : (isDefaulter ? 'alert-octagon' : 'check-circle-2');
+        const statusHeading = isNoData
+          ? 'No Data Yet'
+          : (isDefaulter ? 'DEFAULTER — At Risk' : 'REGULAR — Safe');
+        const statusHeadingClass = isNoData
+          ? 'text-slate-700'
+          : (isDefaulter ? 'text-red-800' : 'text-emerald-800');
+        const statusSubtext = isNoData
+          ? 'No recorded lectures yet for your account.'
+          : (isDefaulter
+              ? `${overall.consecutiveNeeded} consecutive lecture${overall.consecutiveNeeded === 1 ? '' : 's'} needed to cross 75%`
+              : `${overall.percentage}% attendance (${overall.present}/${overall.total} present) — strictly above 75%`);
+
         return `
-        <div class="space-y-6 fade-in">
-          <!-- Student Header Card -->
-          <div class="bg-white border border-stone-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Personal Attendance &amp; Defaulter Status</div>
-              <h2 class="text-lg font-bold text-slate-900 mt-0.5">${esc(stu.name)} <span class="font-mono text-sm font-medium text-slate-500">(${esc(stu.rollNo)})</span></h2>
-              <p class="text-xs text-slate-600 mt-0.5">${esc(stu.department)} • ${esc(stu.year)} • Division ${esc(stu.division)}</p>
+        <div class="space-y-5 fade-in">
+          <!-- Compact Red / Green Student Status Profile Card -->
+          <div class="border rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs ${profileCardTone}">
+            <div class="flex items-start sm:items-center gap-3.5 min-w-0">
+              <div class="w-11 h-11 rounded-full border flex items-center justify-center shrink-0 ${statusIconWrap}">
+                <i data-lucide="${statusIconName}" aria-hidden="true" class="w-5 h-5"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="text-base sm:text-lg font-bold text-slate-900 truncate">${esc(stu.name)}</h2>
+                  <span class="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-white/80 text-slate-700 border border-stone-300/80">${esc(stu.rollNo)}</span>
+                </div>
+                <p class="text-xs text-slate-600 mt-0.5">${esc(stu.department)} • ${esc(stu.year)} • Division ${esc(stu.division)}</p>
+              </div>
             </div>
-            <div class="flex flex-wrap items-center gap-2.5">
-              <button type="button" onclick="window.manualFullSync()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-700 border border-stone-300 rounded-lg">
+
+            <div class="flex flex-col sm:flex-row sm:items-center gap-3 md:text-right">
+              <div class="px-3.5 py-2 rounded-lg bg-white/85 border ${isNoData ? 'border-stone-200' : (isDefaulter ? 'border-red-200' : 'border-emerald-200')}">
+                <div class="text-xs font-bold uppercase tracking-wide ${statusHeadingClass}">${statusHeading}</div>
+                <div class="text-[11px] font-medium text-slate-700 mt-0.5">${esc(statusSubtext)}</div>
+              </div>
+              <button type="button" onclick="window.manualFullSync()" class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 rounded-lg shrink-0 self-start sm:self-auto">
                 <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh
               </button>
-              <span class="px-3.5 py-1.5 rounded-full text-xs font-semibold border ${overall.category.badgeClass}">${esc(overall.category.label)}</span>
             </div>
           </div>
 
@@ -5894,12 +5906,14 @@ function doGet(e) {
             <div class="bg-white border border-stone-200 rounded-xl p-4">
               <div class="text-xs font-medium text-slate-500">Consecutive Lectures to Cross 75%</div>
               <div class="text-3xl font-bold text-slate-900 mt-1.5">
-                ${overall.consecutiveNeeded === 0 ? 'Safe' : overall.consecutiveNeeded}
+                ${overall.total === 0 ? '—' : (overall.consecutiveNeeded === 0 ? 'Safe' : overall.consecutiveNeeded)}
               </div>
               <div class="text-xs text-slate-500 mt-1">
-                ${overall.consecutiveNeeded === 0
-            ? 'You are strictly above the 75% requirement.'
-            : `Attend ${overall.consecutiveNeeded} consecutive lecture(s) without missing to exceed 75%.`}
+                ${overall.total === 0
+            ? 'Attendance updates here once faculty marks a lecture.'
+            : (overall.consecutiveNeeded === 0
+                ? 'You are strictly above the 75% requirement.'
+                : `Attend ${overall.consecutiveNeeded} consecutive lecture(s) without missing to exceed 75%.`)}
               </div>
             </div>
 
@@ -5912,65 +5926,59 @@ function doGet(e) {
             </div>
           </div>
 
-          <!-- Chart + Weekly & Subject Breakdown -->
-          <div class="grid grid-cols-1 lg:grid-cols-5 gap-5">
-            <div class="lg:col-span-2 bg-white border border-stone-200 rounded-xl p-5">
-              <h3 class="text-sm font-semibold text-slate-900">Subject-Wise Attendance Chart</h3>
-              <p class="text-xs text-slate-500 mb-4">${state.filters.studentPortalWeek === 'All' ? 'All Weeks Combined' : 'Week: ' + esc(formatWeekLabel(state.filters.studentPortalWeek))}</p>
-              <div class="h-64"><canvas id="chart-student-subjects"></canvas></div>
+          <!-- Weekly & Subject Breakdown -->
+          <div class="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold text-slate-900">My Weekly &amp; Subject-Wise Defaulter View</h3>
+                <p class="text-xs text-slate-500">
+                  ${state.filters.studentPortalWeek === 'All' ? 'All Weeks Combined' : 'Week: ' + esc(formatWeekLabel(state.filters.studentPortalWeek))} • Filter by week and attendance threshold
+                </p>
+              </div>
+              <select onchange="window.setFilter('studentPortalWeek', this.value)" class="px-3 py-1.5 text-xs border border-stone-300 rounded-lg bg-white">
+                <option value="All" ${state.filters.studentPortalWeek === 'All' ? 'selected' : ''}>All Weeks (Average)</option>
+                ${weeks.map(w => `<option value="${w}" ${state.filters.studentPortalWeek === w ? 'selected' : ''}>${esc(formatWeekLabel(w))}</option>`).join('')}
+              </select>
             </div>
 
-            <div class="lg:col-span-3 bg-white border border-stone-200 rounded-xl p-5 space-y-4">
-              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h3 class="text-sm font-semibold text-slate-900">My Weekly &amp; Subject-Wise Defaulter View</h3>
-                  <p class="text-xs text-slate-500">Filter by week and attendance threshold</p>
-                </div>
-                <select onchange="window.setFilter('studentPortalWeek', this.value)" class="px-3 py-1.5 text-xs border border-stone-300 rounded-lg bg-white">
-                  <option value="All" ${state.filters.studentPortalWeek === 'All' ? 'selected' : ''}>All Weeks (Average)</option>
-                  ${weeks.map(w => `<option value="${w}" ${state.filters.studentPortalWeek === w ? 'selected' : ''}>${esc(formatWeekLabel(w))}</option>`).join('')}
-                </select>
-              </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${[
+          { val: 'all', label: 'All Subjects' },
+          { val: 'lt75', label: 'Below 75%' },
+          { val: 'lt70', label: 'Below 70%' },
+          { val: 'lt60', label: 'Below 60%' },
+          { val: 'lt50', label: 'Below 50%' }
+        ].map(t => `
+                <button onclick="window.setFilter('studentPortalThreshold', '${t.val}')"
+                  class="px-2.5 py-1 rounded-md text-xs font-medium border ${state.filters.studentPortalThreshold === t.val ? 'bg-slate-800 text-white border-slate-800' : 'bg-stone-50 text-slate-700 border-stone-200 hover:bg-stone-100'}">
+                  ${t.label}
+                </button>
+              `).join('')}
+            </div>
 
-              <div class="flex flex-wrap gap-1.5">
-                ${[
-            { val: 'all', label: 'All Subjects' },
-            { val: 'lt75', label: 'Below 75%' },
-            { val: 'lt70', label: 'Below 70%' },
-            { val: 'lt60', label: 'Below 60%' },
-            { val: 'lt50', label: 'Below 50%' }
-          ].map(t => `
-                  <button onclick="window.setFilter('studentPortalThreshold', '${t.val}')"
-                    class="px-2.5 py-1 rounded-md text-xs font-medium border ${state.filters.studentPortalThreshold === t.val ? 'bg-slate-800 text-white border-slate-800' : 'bg-stone-50 text-slate-700 border-stone-200 hover:bg-stone-100'}">
-                    ${t.label}
-                  </button>
-                `).join('')}
-              </div>
-
-              <div class="overflow-x-auto border border-stone-200 rounded-lg">
-                <table class="w-full text-left text-xs">
-                  <thead class="bg-stone-50 text-slate-600 border-b border-stone-200">
+            <div class="overflow-x-auto border border-stone-200 rounded-lg">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-stone-50 text-slate-600 border-b border-stone-200">
+                  <tr>
+                    <th class="px-3 py-2.5 font-semibold">Subject</th>
+                    <th class="px-3 py-2.5 font-semibold">Present / Total</th>
+                    <th class="px-3 py-2.5 font-semibold">Percentage</th>
+                    <th class="px-3 py-2.5 font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-stone-200">
+                  ${filteredSubjects.length ? filteredSubjects.map(sub => `
                     <tr>
-                      <th class="px-3 py-2.5 font-semibold">Subject</th>
-                      <th class="px-3 py-2.5 font-semibold">Present / Total</th>
-                      <th class="px-3 py-2.5 font-semibold">Percentage</th>
-                      <th class="px-3 py-2.5 font-semibold">Status</th>
+                      <td class="px-3 py-2.5 font-medium text-slate-900">${esc(sub.subject)}</td>
+                      <td class="px-3 py-2.5 text-slate-600">${sub.present} / ${sub.total}</td>
+                      <td class="px-3 py-2.5 font-bold text-slate-800">${sub.percentage}%</td>
+                      <td class="px-3 py-2.5">
+                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${sub.category.badgeClass}">${esc(sub.category.label)}</span>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody class="divide-y divide-stone-200">
-                    ${filteredSubjects.length ? filteredSubjects.map(sub => `
-                      <tr>
-                        <td class="px-3 py-2.5 font-medium text-slate-900">${esc(sub.subject)}</td>
-                        <td class="px-3 py-2.5 text-slate-600">${sub.present} / ${sub.total}</td>
-                        <td class="px-3 py-2.5 font-bold text-slate-800">${sub.percentage}%</td>
-                        <td class="px-3 py-2.5">
-                          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${sub.category.badgeClass}">${esc(sub.category.label)}</span>
-                        </td>
-                      </tr>
-                    `).join('') : `<tr><td colspan="4" class="px-3 py-6 text-center text-slate-500">No subjects match the selected week or threshold filter.</td></tr>`}
-                  </tbody>
-                </table>
-              </div>
+                  `).join('') : `<tr><td colspan="4" class="px-3 py-6 text-center text-slate-500">No subjects match the selected week or threshold filter.</td></tr>`}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -6116,6 +6124,13 @@ function doGet(e) {
 
               <div class="flex items-center gap-2.5 shrink-0">
                 <div id="header-sync-badge"></div>
+                ${(role === 'admin' || role === 'faculty') ? `
+                  <button type="button" onclick="window.toggleAssistant()" title="Open Smart ERP Assistant"
+                    class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-xs">
+                    <i data-lucide="sparkles" aria-hidden="true" class="w-3.5 h-3.5 text-amber-300"></i>
+                    <span class="hidden sm:inline">Assistant</span>
+                  </button>
+                ` : ''}
                 <button type="button" aria-label="Sync with Google Sheets" onclick="window.manualFullSync()" title="${role === 'student' ? 'Refresh Latest Attendance' : 'Sync with Google Sheets'}" class="p-2 rounded-lg border border-stone-300 text-slate-700 hover:bg-stone-100 hover:text-slate-900">
                   <i data-lucide="refresh-cw" aria-hidden="true" class="w-4 h-4"></i>
                 </button>
@@ -6166,11 +6181,9 @@ function doGet(e) {
           updateSyncBadgeUI();
           if (state.activeTab === 'dashboard') {
             requestAnimationFrame(renderAdminDashboardCharts);
-          } else if (state.activeTab === 'student_dashboard') {
-            const stu = getCurrentStudentRecord();
-            if (stu) requestAnimationFrame(() => renderStudentChart(stu));
           }
         }
+        renderAssistantWidget();
 
         refreshIcons();
 
@@ -6453,6 +6466,517 @@ function doGet(e) {
         } catch (_) {
           showToast('Clipboard blocked. Select and copy the script manually.', 'warning');
         }
+      };
+
+      // =========================================================================
+      // 13B. ZERO-COST SMART COMMAND ASSISTANT (Admin & Faculty Only, Offline-Ready)
+      // =========================================================================
+      function getAssistantScopedContext() {
+        const role = state.session?.role;
+        const isFaculty = role === 'faculty';
+        const scopedLectures = isFaculty
+          ? state.timetable.filter(l => isLectureOwnedByCurrentFaculty(l))
+          : [...state.timetable];
+        const scopedLecIds = new Set(scopedLectures.map(l => l.id));
+        const scopedAttendance = isFaculty
+          ? state.attendance.filter(a => scopedLecIds.has(a.lectureId))
+          : [...state.attendance];
+        const recordedIds = new Set(scopedAttendance.map(a => a.lectureId));
+        const scopeLabel = isFaculty
+          ? `Scoped to your lectures (${state.session?.name || 'Faculty'})`
+          : 'Campus-wide Admin view';
+        return { isFaculty, scopedLectures, scopedLecIds, scopedAttendance, recordedIds, scopeLabel };
+      }
+
+      function detectAssistantYearFilter(q) {
+        if (/\b(first\s*year|1st\s*year|1st\s*yr|fy)\b/i.test(q)) return 'First Year';
+        if (/\b(second\s*year|2nd\s*year|2nd\s*yr|sy)\b/i.test(q)) return 'Second Year';
+        if (/\b(third\s*year|3rd\s*year|3rd\s*yr|ty)\b/i.test(q)) return 'Third Year';
+        return 'All';
+      }
+
+      function mapPctToDefaulterThresholdKey(pct, inclusive = false) {
+        if (!inclusive) {
+          if (pct === 75) return 'lt75';
+          if (pct === 70) return 'lt70';
+          if (pct === 60) return 'lt60';
+          if (pct === 50) return 'lt50';
+        }
+        if (pct <= 50) return 'lt50';
+        if (pct <= 60) return 'lt60';
+        if (pct <= 70) return 'lt70';
+        if (pct <= 75) return 'lt75';
+        return 'all';
+      }
+
+      function executeAssistantCommand(rawInput) {
+        const role = state.session?.role;
+        if (role !== 'admin' && role !== 'faculty') return;
+        const query = String(rawInput || '').trim();
+        if (!query) return;
+
+        const { isFaculty, scopedLectures, scopedAttendance, recordedIds, scopeLabel } = getAssistantScopedContext();
+        const qLower = query.toLowerCase();
+        const yearFilter = detectAssistantYearFilter(qLower);
+
+        const pushReply = (reply) => {
+          state.assistant.messages.push(
+            { id: generateId('MSG'), sender: 'user', text: query },
+            { id: generateId('MSG'), sender: 'assistant', ...reply }
+          );
+          if (state.assistant.messages.length > 40) {
+            state.assistant.messages = state.assistant.messages.slice(-40);
+          }
+        };
+
+        const filteredStudentsPool = state.students.filter(s =>
+          yearFilter === 'All' || s.year === yearFilter
+        );
+        const computedPool = filteredStudentsPool.map(s => computeStudentMetrics(s, { facultyOnly: isFaculty }));
+
+        // 1. Export Full Excel
+        if (/\b(xlsx|excel|workbook)\b/i.test(qLower) && !/defaulter/i.test(qLower)) {
+          exportFullXLSX();
+          pushReply({
+            title: 'Excel Workbook Exported',
+            badge: scopeLabel,
+            text: `Downloaded combined Excel (.xlsx) workbook with ${state.students.length} students, ${scopedLectures.length} lectures, and ${scopedAttendance.length} attendance entries.`
+          });
+          return;
+        }
+
+        // 2. Timetable CSV
+        if (/\btimetable\b/i.test(qLower) && /\b(csv|export|download|sheet|bana|nikal|de|do)\b/i.test(qLower)) {
+          exportTimetableCSV();
+          pushReply({
+            title: 'Timetable CSV Downloaded',
+            badge: scopeLabel,
+            text: `Exported EduPulse_Timetable.csv with ${scopedLectures.length} scheduled lecture(s).`
+          });
+          return;
+        }
+
+        // 3. Attendance CSV
+        if (/\battendance\b/i.test(qLower) && /\b(csv|export|download|sheet|bana|nikal|de|do)\b/i.test(qLower)) {
+          exportAttendanceCSV();
+          pushReply({
+            title: 'Attendance CSV Downloaded',
+            badge: scopeLabel,
+            text: `Exported EduPulse_Attendance.csv with ${scopedAttendance.length} recorded attendance row(s).`
+          });
+          return;
+        }
+
+        // 4. Defaulter Sheet / Export
+        const wantsDefaulterExport =
+          /\bdefaulter/i.test(qLower) &&
+          /\b(sheet|csv|export|download|bana|nikal|de|do|file|xlsx|excel)\b/i.test(qLower) &&
+          !/\b(critical|high|low)\b/i.test(qLower);
+        if (wantsDefaulterExport) {
+          const defaultersOnly = computedPool.filter(m => m.total > 0 && m.percentage <= 75);
+          if (yearFilter === 'All') {
+            exportDefaultersCSV();
+          } else {
+            const headers = ['Student ID', 'Roll No', 'Name', 'Department', 'Year', 'Division', 'Present', 'Total Lectures', 'Percentage', 'Defaulter Category', 'Consecutive Needed (>75%)'];
+            const rows = computedPool.map(m => [
+              m.student.id, m.student.rollNo, m.student.name, m.student.department, m.student.year, m.student.division,
+              m.present, m.total, m.percentage, m.category.label, m.consecutiveNeeded
+            ]);
+            downloadCSV(`EduPulse_Defaulters_${yearFilter.replace(/\s+/g, '_')}.csv`, headers, rows);
+          }
+          pushReply({
+            title: yearFilter === 'All' ? 'Defaulter Sheet Exported' : `${yearFilter} Defaulter Sheet Exported`,
+            badge: scopeLabel,
+            text: `Downloaded CSV report covering ${filteredStudentsPool.length} students — ${defaultersOnly.length} defaulter(s) at or below 75% attendance found.`
+          });
+          return;
+        }
+
+        // 5. Critical / High / Low Defaulter Tiers
+        let tierKey = '';
+        let tierLabel = '';
+        if (/\bcritical\b/i.test(qLower) || /\b0\s*[-–to]+\s*25\b/i.test(qLower)) {
+          tierKey = 'critical';
+          tierLabel = 'Critical Defaulters (0% – 25%)';
+        } else if (/\bhigh\b/i.test(qLower) && /defaulter|student|bach|list/i.test(qLower)) {
+          tierKey = 'high';
+          tierLabel = 'High Defaulters (>25% – 50%)';
+        } else if (/\blow\b/i.test(qLower) && /defaulter|student|bach|list/i.test(qLower)) {
+          tierKey = 'low';
+          tierLabel = 'Low Defaulters (>50% – 75%)';
+        }
+
+        if (tierKey) {
+          const matches = computedPool
+            .filter(m => m.total > 0 && m.category.key === tierKey)
+            .sort((a, b) => a.percentage - b.percentage);
+          pushReply({
+            title: `${tierLabel}${yearFilter !== 'All' ? ' • ' + yearFilter : ''}`,
+            badge: scopeLabel,
+            text: matches.length
+              ? `Found ${matches.length} student(s) in ${tierLabel}.`
+              : `No students currently fall in ${tierLabel}${yearFilter !== 'All' ? ' (' + yearFilter + ')' : ''}.`,
+            students: matches.map(m => ({
+              id: m.student.id,
+              rollNo: m.student.rollNo,
+              name: m.student.name,
+              year: m.student.year,
+              department: m.student.department,
+              present: m.present,
+              total: m.total,
+              percentage: m.percentage,
+              categoryLabel: m.category.label,
+              badgeClass: m.category.badgeClass
+            })),
+            exportFilePrefix: `EduPulse_${tierKey}_defaulters${yearFilter !== 'All' ? '_' + yearFilter.replace(/\s+/g, '_') : ''}`,
+            defaulterNav: { year: yearFilter, threshold: 'all', category: tierKey }
+          });
+          return;
+        }
+
+        // 6. Percentage Threshold Filter ("75% se kam wale bachche", "Below 70%", "Below 60%", "Below 50%")
+        const pctMatch =
+          qLower.match(/(\d{1,3})\s*%/) ||
+          qLower.match(/(?:below|under|less\s*than|se\s*kam|kam|neeche|niche|<=|<)\s*(\d{1,3})/i) ||
+          qLower.match(/(\d{1,3})\s*(?:se\s*kam|below|under|kam)/i);
+        const hasThresholdCue = Boolean(
+          pctMatch ||
+          /\b(kam|below|under|less|defaulter|defaulters|bachche|bacho|students)\b/i.test(qLower)
+        );
+        if (hasThresholdCue && !/\b(today|aaj|status|summary)\b/i.test(qLower)) {
+          const threshold = pctMatch ? Math.max(1, Math.min(100, Number(pctMatch[1]))) : 75;
+          const inclusive = /<=|at\s*most|upto|tak/i.test(qLower);
+          const matches = computedPool
+            .filter(m => m.total > 0 && (inclusive ? m.percentage <= threshold : m.percentage < threshold))
+            .sort((a, b) => a.percentage - b.percentage);
+          pushReply({
+            title: `Students ${inclusive ? '≤' : '<'} ${threshold}% Attendance${yearFilter !== 'All' ? ' • ' + yearFilter : ''}`,
+            badge: scopeLabel,
+            text: matches.length
+              ? `Found ${matches.length} student(s) ${inclusive ? 'at or below' : 'below'} ${threshold}% attendance.`
+              : `Great news! Zero students with recorded lectures are ${inclusive ? 'at or below' : 'below'} ${threshold}%${yearFilter !== 'All' ? ' (' + yearFilter + ')' : ''}.`,
+            students: matches.map(m => ({
+              id: m.student.id,
+              rollNo: m.student.rollNo,
+              name: m.student.name,
+              year: m.student.year,
+              department: m.student.department,
+              present: m.present,
+              total: m.total,
+              percentage: m.percentage,
+              categoryLabel: m.category.label,
+              badgeClass: m.category.badgeClass
+            })),
+            exportFilePrefix: `EduPulse_Below_${threshold}pct${yearFilter !== 'All' ? '_' + yearFilter.replace(/\s+/g, '_') : ''}`,
+            defaulterNav: { year: yearFilter, threshold: mapPctToDefaulterThresholdKey(threshold, inclusive), category: 'All' }
+          });
+          return;
+        }
+
+        // 7. Today's Summary / Aaj ka status
+        if (/\b(today|aaj|status|summary|overview|report|lectures?)\b/i.test(qLower)) {
+          const now = new Date();
+          const localToday = [
+            now.getFullYear(),
+            String(now.getMonth() + 1).padStart(2, '0'),
+            String(now.getDate()).padStart(2, '0')
+          ].join('-');
+          const isoToday = now.toISOString().slice(0, 10);
+          const todaySet = new Set([localToday, isoToday]);
+
+          const todayLectures = scopedLectures.filter(l => todaySet.has(String(l.date || '').trim()));
+          const todayRecorded = todayLectures.filter(l => recordedIds.has(l.id)).length;
+          const todayPending = todayLectures.length - todayRecorded;
+          const totalDefaulters = computedPool.filter(m => m.total > 0 && m.percentage <= 75).length;
+
+          pushReply({
+            title: `Today's Status (${localToday})`,
+            badge: scopeLabel,
+            text: `Today: ${todayLectures.length} lecture(s) scheduled (${todayRecorded} recorded, ${todayPending} pending). Total students: ${filteredStudentsPool.length} • Defaulters (≤75%): ${totalDefaulters}.`,
+            metrics: [
+              { label: "Today's Lectures", value: String(todayLectures.length) },
+              { label: 'Recorded / Pending', value: `${todayRecorded} / ${todayPending}` },
+              { label: 'Total Students', value: String(filteredStudentsPool.length) },
+              { label: 'Defaulters (≤75%)', value: String(totalDefaulters) }
+            ],
+            lectures: todayLectures.slice(0, 6).map(l => ({
+              subject: l.subject,
+              year: l.year,
+              time: `${l.startTime}–${l.endTime}`,
+              recorded: recordedIds.has(l.id)
+            }))
+          });
+          return;
+        }
+
+        // 8. Help / Fallback
+        pushReply({
+          title: 'Available Smart Commands',
+          badge: scopeLabel,
+          text: 'Try commands like: "Today\'s summary", "Aaj ka status", "75% se kam wale bachche", "Below 50% TY", "Critical defaulters", "High defaulters", "Defaulter sheet bana ke do", "Export full Excel", "Attendance CSV", or "Timetable CSV".'
+        });
+      }
+
+      const ASSISTANT_QUICK_CHIPS = [
+        'Aaj ka status',
+        '75% se kam wale bachche',
+        'Below 50%',
+        'Critical defaulters',
+        'Defaulter sheet bana ke do',
+        'Export full Excel',
+        'Attendance CSV',
+        'Timetable CSV'
+      ];
+
+      function renderAssistantWidget() {
+        const root = document.getElementById('assistant-root');
+        if (!root) return;
+        const role = state.session?.role;
+        if (role !== 'admin' && role !== 'faculty') {
+          root.innerHTML = '';
+          return;
+        }
+
+        const isFaculty = role === 'faculty';
+        const quickChips = ASSISTANT_QUICK_CHIPS;
+
+        if (!state.assistant.open) {
+          root.innerHTML = `
+            <button type="button" onclick="window.toggleAssistant(true)" aria-label="Open Smart ERP Assistant"
+              class="fixed bottom-5 right-5 z-[75] inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-lg border border-slate-700 transition">
+              <i data-lucide="sparkles" aria-hidden="true" class="w-4 h-4 text-amber-300"></i>
+              <span>ERP Assistant</span>
+            </button>
+          `;
+          refreshIcons();
+          return;
+        }
+
+        const messagesHtml = state.assistant.messages.length ? state.assistant.messages.map((msg, idx) => {
+          if (msg.sender === 'user') {
+            return `
+              <div class="flex justify-end">
+                <div class="max-w-[85%] px-3.5 py-2 rounded-2xl rounded-br-sm bg-slate-800 text-white text-xs leading-relaxed">
+                  ${esc(msg.text)}
+                </div>
+              </div>
+            `;
+          }
+
+          const rows = Array.isArray(msg.students) ? msg.students : [];
+          const shownRows = rows.slice(0, 20);
+          return `
+            <div class="bg-white border border-stone-200 rounded-xl p-3 space-y-2.5 text-xs shadow-xs">
+              <div class="flex items-start justify-between gap-2">
+                <div class="font-semibold text-slate-900">${esc(msg.title || 'Assistant')}</div>
+                ${msg.badge ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-stone-100 text-slate-600 border border-stone-200 shrink-0">${esc(msg.badge)}</span>` : ''}
+              </div>
+              <p class="text-slate-700 leading-relaxed">${esc(msg.text || '')}</p>
+
+              ${Array.isArray(msg.metrics) ? `
+                <div class="grid grid-cols-2 gap-2">
+                  ${msg.metrics.map(mt => `
+                    <div class="p-2 rounded-lg bg-stone-50 border border-stone-200">
+                      <div class="text-[10px] text-slate-500">${esc(mt.label)}</div>
+                      <div class="text-sm font-bold text-slate-900 mt-0.5">${esc(mt.value)}</div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              ${Array.isArray(msg.lectures) && msg.lectures.length ? `
+                <div class="space-y-1.5 pt-1">
+                  ${msg.lectures.map(l => `
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-stone-50 border border-stone-200 text-[11px]">
+                      <div class="min-w-0 truncate">
+                        <span class="font-medium text-slate-800">${esc(l.subject)}</span>
+                        <span class="text-slate-500"> • ${esc(l.year)} (${esc(l.time)})</span>
+                      </div>
+                      <span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold ${l.recorded ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}">
+                        ${l.recorded ? 'Recorded' : 'Pending'}
+                      </span>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              ${shownRows.length ? `
+                <div class="border border-stone-200 rounded-lg overflow-hidden">
+                  <div class="max-h-44 overflow-y-auto overflow-x-auto">
+                    <table class="w-full text-left text-[11px]">
+                      <thead class="bg-stone-50 text-slate-600 border-b border-stone-200 sticky top-0">
+                        <tr>
+                          <th class="px-2.5 py-1.5 font-semibold">Roll</th>
+                          <th class="px-2.5 py-1.5 font-semibold">Name</th>
+                          <th class="px-2.5 py-1.5 font-semibold">Year</th>
+                          <th class="px-2.5 py-1.5 font-semibold text-right">%</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-stone-100">
+                        ${shownRows.map(r => `
+                          <tr>
+                            <td class="px-2.5 py-1.5 font-mono font-semibold text-slate-800 whitespace-nowrap">${esc(r.rollNo)}</td>
+                            <td class="px-2.5 py-1.5 text-slate-800">${esc(r.name)}</td>
+                            <td class="px-2.5 py-1.5 text-slate-500 whitespace-nowrap">${esc(r.year.replace(' Year', ''))}</td>
+                            <td class="px-2.5 py-1.5 text-right whitespace-nowrap">
+                              <span class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${r.badgeClass}">${r.percentage}%</span>
+                            </td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                  ${rows.length > shownRows.length ? `<div class="px-2.5 py-1 bg-stone-50 border-t border-stone-200 text-[10px] text-slate-500">Showing first ${shownRows.length} of ${rows.length}. Export CSV for all rows.</div>` : ''}
+                </div>
+              ` : ''}
+
+              ${(rows.length || msg.defaulterNav) ? `
+                <div class="flex flex-wrap gap-1.5 pt-1">
+                  ${rows.length ? `
+                    <button type="button" onclick="window.exportAssistantFilteredCSV(${idx})"
+                      class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 hover:bg-slate-900 text-white">
+                      <i data-lucide="download" class="w-3 h-3"></i> Export Filtered CSV (${rows.length})
+                    </button>
+                  ` : ''}
+                  ${msg.defaulterNav ? `
+                    <button type="button" onclick="window.openAssistantDefaultersTab(${idx})"
+                      class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-300">
+                      <i data-lucide="external-link" class="w-3 h-3"></i> Open in Defaulters Tab
+                    </button>
+                  ` : ''}
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }).join('') : `
+          <div class="bg-white border border-stone-200 rounded-xl p-3.5 text-xs text-slate-600 space-y-2">
+            <div class="font-semibold text-slate-900">Instant Offline ERP Assistant</div>
+            <p>Ask in Hindi, Hinglish, or English using live portal data (no external API or keys required):</p>
+            <ul class="list-disc list-inside space-y-1 text-[11px] text-slate-600">
+              <li><em>"75% se kam wale bachche"</em> or <em>"Below 60% SY"</em></li>
+              <li><em>"Critical defaulters"</em> or <em>"High defaulters"</em></li>
+              <li><em>"Aaj ka status"</em> / <em>"Today's summary"</em></li>
+              <li><em>"Defaulter sheet bana ke do"</em> / <em>"Export full Excel"</em></li>
+            </ul>
+          </div>
+        `;
+
+        root.innerHTML = `
+          <section role="dialog" aria-label="Smart ERP Assistant"
+            class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-[440px] max-h-[82vh] z-[80] bg-white border border-stone-300 rounded-2xl shadow-2xl flex flex-col overflow-hidden fade-in">
+            <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+              <div class="flex items-center gap-2 min-w-0">
+                <i data-lucide="sparkles" aria-hidden="true" class="w-4 h-4 text-amber-300 shrink-0"></i>
+                <div class="min-w-0">
+                  <div class="text-xs sm:text-sm font-bold truncate">Smart ERP Assistant</div>
+                  <div class="text-[10px] text-slate-300 truncate">${isFaculty ? 'Offline Engine • Faculty Lecture Scope' : 'Offline Engine • Full Admin Scope'}</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="window.clearAssistantChat()" title="Clear chat" aria-label="Clear assistant chat" class="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg">
+                  <i data-lucide="trash-2" aria-hidden="true" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" onclick="window.toggleAssistant(false)" title="Close assistant" aria-label="Close assistant" class="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg">
+                  <i data-lucide="x" aria-hidden="true" class="w-4 h-4"></i>
+                </button>
+              </div>
+            </div>
+
+            <div id="assistant-messages-scroll" class="flex-1 overflow-y-auto p-3.5 space-y-3 bg-stone-50 min-h-[200px]">
+              ${messagesHtml}
+            </div>
+
+            <div class="px-3 py-2 border-t border-stone-200 bg-white flex flex-wrap gap-1.5 shrink-0">
+              ${quickChips.map((chip, cIdx) => `
+                <button type="button" onclick="window.runAssistantChip(${cIdx})" data-chip-text="${esc(chip)}"
+                  class="px-2 py-1 rounded-full text-[11px] font-medium bg-stone-100 hover:bg-slate-800 hover:text-white text-slate-700 border border-stone-200 transition">
+                  ${esc(chip)}
+                </button>
+              `).join('')}
+            </div>
+
+            <form id="erp-assistant-form" onsubmit="window.submitAssistantForm(event)" class="p-3 border-t border-stone-200 bg-white flex items-center gap-2 shrink-0">
+              <input id="assistant-command-input" type="text" value="${esc(state.assistant.draft)}"
+                oninput="window.updateAssistantDraft(this.value)"
+                placeholder="Type command (e.g. 75% se kam wale bachche)..."
+                class="flex-1 min-w-0 px-3 py-2 text-xs border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+              <button type="submit" class="px-3.5 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg shrink-0">
+                Run
+              </button>
+            </form>
+          </section>
+        `;
+
+        refreshIcons();
+        const scroller = document.getElementById('assistant-messages-scroll');
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+      }
+
+      window.toggleAssistant = (forceState = null) => {
+        const role = state.session?.role;
+        if (role !== 'admin' && role !== 'faculty') return;
+        state.assistant.open = typeof forceState === 'boolean' ? forceState : !state.assistant.open;
+        renderAssistantWidget();
+        if (state.assistant.open) {
+          document.getElementById('assistant-command-input')?.focus();
+        }
+      };
+
+      window.updateAssistantDraft = (val) => {
+        state.assistant.draft = String(val || '');
+      };
+
+      window.submitAssistantForm = (e) => {
+        if (e) e.preventDefault();
+        const input = document.getElementById('assistant-command-input');
+        const text = String(input ? input.value : state.assistant.draft || '').trim();
+        if (!text) return;
+        state.assistant.draft = '';
+        executeAssistantCommand(text);
+        renderAssistantWidget();
+        document.getElementById('assistant-command-input')?.focus();
+      };
+
+      window.runAssistantChip = (chipIdx) => {
+        const cmd = ASSISTANT_QUICK_CHIPS[chipIdx];
+        if (!cmd) return;
+        state.assistant.draft = '';
+        executeAssistantCommand(cmd);
+        renderAssistantWidget();
+      };
+
+      window.clearAssistantChat = () => {
+        state.assistant.messages = [];
+        state.assistant.draft = '';
+        renderAssistantWidget();
+      };
+
+      window.exportAssistantFilteredCSV = (msgIdx) => {
+        const role = state.session?.role;
+        if (role !== 'admin' && role !== 'faculty') return;
+        const msg = state.assistant.messages[msgIdx];
+        if (!msg || !Array.isArray(msg.students) || !msg.students.length) return;
+        const headers = ['Student ID', 'Roll No', 'Name', 'Department', 'Year', 'Present', 'Total Lectures', 'Percentage', 'Status'];
+        const rows = msg.students.map(r => [
+          r.id, r.rollNo, r.name, r.department, r.year, r.present, r.total, r.percentage, r.categoryLabel
+        ]);
+        const prefix = msg.exportFilePrefix || 'EduPulse_Filtered_Students';
+        downloadCSV(`${prefix}.csv`, headers, rows);
+      };
+
+      window.openAssistantDefaultersTab = (msgIdx) => {
+        const role = state.session?.role;
+        if (role !== 'admin' && role !== 'faculty') return;
+        const msg = state.assistant.messages[msgIdx];
+        if (!msg || !msg.defaulterNav) return;
+        state.filters.defaulterDept = 'All';
+        state.filters.defaulterYear = msg.defaulterNav.year || 'All';
+        state.filters.defaulterThreshold = msg.defaulterNav.threshold || 'all';
+        state.filters.defaulterCategory = msg.defaulterNav.category || 'All';
+        state.filters.defaulterSubject = 'All';
+        state.filters.defaulterSearch = '';
+        state.assistant.open = false;
+        window.switchTab('defaulters');
       };
 
       // =========================================================================
