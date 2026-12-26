@@ -6691,6 +6691,23 @@ function doGet(e) {
         return 'all';
       }
 
+      function formatAssistantLectureItem(l, recordedIds, todaySet, localTomorrow) {
+        const dateStr = String(l.date || '').trim();
+        const dateTag = todaySet.has(dateStr) ? 'Today' : (dateStr === localTomorrow ? 'Tomorrow' : '');
+        return {
+          id: l.id,
+          subject: l.subject || 'Lecture',
+          classroom: String(l.classroom || '').trim() || 'TBA',
+          facultyName: String(l.facultyName || '').trim(),
+          department: String(l.department || '').trim(),
+          year: String(l.year || '').trim(),
+          date: dateStr,
+          dateTag,
+          time: `${l.startTime || '--:--'}–${l.endTime || '--:--'}`,
+          recorded: recordedIds.has(l.id)
+        };
+      }
+
       function executeAssistantCommand(rawInput) {
         const role = state.session?.role;
         if (role !== 'admin' && role !== 'faculty') return;
@@ -6700,6 +6717,19 @@ function doGet(e) {
         const { isFaculty, scopedLectures, scopedAttendance, recordedIds, scopeLabel } = getAssistantScopedContext();
         const qLower = query.toLowerCase();
         const yearFilter = detectAssistantYearFilter(qLower);
+
+        const now = new Date();
+        const fmtLocalDate = (dt) => [
+          dt.getFullYear(),
+          String(dt.getMonth() + 1).padStart(2, '0'),
+          String(dt.getDate()).padStart(2, '0')
+        ].join('-');
+        const localToday = fmtLocalDate(now);
+        const isoToday = now.toISOString().slice(0, 10);
+        const todaySet = new Set([localToday, isoToday]);
+        const tmrwDt = new Date(now);
+        tmrwDt.setDate(tmrwDt.getDate() + 1);
+        const localTomorrow = fmtLocalDate(tmrwDt);
 
         const pushReply = (reply) => {
           state.assistant.messages.push(
@@ -6715,6 +6745,9 @@ function doGet(e) {
           yearFilter === 'All' || s.year === yearFilter
         );
         const computedPool = filteredStudentsPool.map(s => computeStudentMetrics(s, { facultyOnly: isFaculty }));
+        const hasExportAction =
+          /\b(csv|export|download|sheet|file|xlsx|excel)\b/i.test(qLower) ||
+          /\b(bana|nikal)\s*(ke\s*)?(de|do)?\b/i.test(qLower);
 
         // 1. Export Full Excel
         if (/\b(xlsx|excel|workbook)\b/i.test(qLower) && !/defaulter/i.test(qLower)) {
@@ -6728,7 +6761,7 @@ function doGet(e) {
         }
 
         // 2. Timetable CSV
-        if (/\btimetable\b/i.test(qLower) && /\b(csv|export|download|sheet|bana|nikal|de|do)\b/i.test(qLower)) {
+        if (/\btimetable\b/i.test(qLower) && hasExportAction) {
           exportTimetableCSV();
           pushReply({
             title: 'Timetable CSV Downloaded',
@@ -6739,7 +6772,7 @@ function doGet(e) {
         }
 
         // 3. Attendance CSV
-        if (/\battendance\b/i.test(qLower) && /\b(csv|export|download|sheet|bana|nikal|de|do)\b/i.test(qLower)) {
+        if (/\battendance\b/i.test(qLower) && hasExportAction) {
           exportAttendanceCSV();
           pushReply({
             title: 'Attendance CSV Downloaded',
@@ -6816,14 +6849,152 @@ function doGet(e) {
           return;
         }
 
-        // 6. Percentage Threshold Filter ("75% se kam wale bachche", "Below 70%", "Below 60%", "Below 50%")
+        // 6. Lecture, Classroom & Schedule Lookup (Hindi / Hinglish / English)
+        const hasRoomCue = /(\b(room|rooms|classroom|classrooms|class\s*room|lab|hall|venue|location|jagah|where|kahan|kaha|kidhar)\b|रूम|कमरा|कमरे|कहाँ|कहां|किधर)/i.test(query);
+        const hasLectureCue = /(\b(lecture|lectures|lectur|lecturs|lectr|lacture|lactur|lec|lecs|class|classes|period|periods|timetable|schedule|schedules|slot|slots|upcoming|tomorrow|kal|pending|unmarked)\b|लेक्चर|क्लास|पीरियड|टाइमटेबल|कल|बाकी)/i.test(query);
+        const hasPctOrDefaulterCue = /\d{1,3}\s*%|\bdefaulters?\b/i.test(qLower);
+
+        if ((hasRoomCue || hasLectureCue) && !hasPctOrDefaulterCue) {
+          let pool = scopedLectures.filter(l =>
+            yearFilter === 'All' || l.year === yearFilter || l.year === 'All Years'
+          );
+
+          const stopwords = new Set([
+            'a', 'an', 'the', 'is', 'am', 'are', 'was', 'were', 'be', 'in', 'on', 'at', 'to', 'of', 'for', 'by', 'with', 'from', 'as',
+            'my', 'me', 'we', 'our', 'i', 'you', 'your', 'this', 'that', 'it', 'its', 'which', 'what', 'where', 'when', 'who', 'whom', 'whose', 'how',
+            'all', 'any', 'some', 'show', 'tell', 'find', 'check', 'get', 'give', 'list', 'view', 'open', 'see', 'take', 'mark', 'need',
+            'mera', 'meri', 'mere', 'apna', 'apni', 'apne', 'hamara', 'tumhara', 'kaun', 'kon', 'konsa', 'konse', 'konsi', 'kaunsa', 'kaunse', 'kaunsi',
+            'kis', 'kisko', 'kiska', 'kiski', 'kiske', 'kahan', 'kaha', 'kidhar', 'jahan', 'jaha', 'kab', 'kya', 'kitna', 'kitne', 'kitni',
+            'hai', 'he', 'hain', 'ho', 'hu', 'hun', 'hoon', 'tha', 'thi', 'the', 'mein', 'mai', 'par', 'pe', 'se', 'ko', 'ka', 'ki', 'ke', 'wala', 'wale', 'wali',
+            'batao', 'bata', 'btana', 'batana', 'btaiye', 'bataiye', 'bataye', 'btao', 'btado', 'dikhao', 'dikha', 'dikhana', 'dekho', 'dekhna',
+            'nikalo', 'do', 'de', 'dena', 'karo', 'karna', 'karke', 'plz', 'please', 'bhai', 'yaar', 'sirf', 'abhi', 'roz', 'daily', 'morning', 'evening',
+            'room', 'rooms', 'classroom', 'classrooms', 'hall', 'lab', 'venue', 'location', 'jagah',
+            'lecture', 'lectures', 'lectur', 'lecturs', 'lectr', 'lacture', 'lactur', 'lec', 'lecs',
+            'class', 'classes', 'period', 'periods', 'subject', 'subjects', 'timetable', 'schedule', 'schedules', 'slot', 'slots', 'attendance',
+            'today', 'aaj', 'tomorrow', 'kal', 'yesterday', 'next', 'agla', 'agli', 'upcoming', 'aane', 'recent', 'latest', 'timing', 'time', 'baje',
+            'pending', 'recorded', 'marked', 'unmarked', 'baki', 'baaki', 'left', 'status', 'summary', 'faculty', 'sir', 'mam', 'madam', 'teacher',
+            'first', 'second', 'third', 'year', 'fy', 'sy', 'ty'
+          ]);
+
+          const searchTokens = qLower
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .split(/\s+/)
+            .filter(t => t && !stopwords.has(t) && (t.length >= 3 || /^(ai|ml|os|cn|db|se|cs|io)$/i.test(t)));
+
+          const matchedByEntity = pool.filter(l => {
+            const fullClassroom = String(l.classroom || '').trim().toLowerCase();
+            if (fullClassroom.length >= 3 && qLower.includes(fullClassroom)) return true;
+            if (!searchTokens.length) return false;
+            const hay = `${l.subject || ''} ${l.classroom || ''} ${l.department || ''} ${isFaculty ? '' : (l.facultyName || '')}`.toLowerCase();
+            const hayWords = hay.split(/[^a-z0-9]+/).filter(Boolean);
+            return searchTokens.some(tok => (tok.length >= 3 ? hay.includes(tok) : hayWords.includes(tok)));
+          });
+          if (matchedByEntity.length) {
+            pool = matchedByEntity;
+          }
+
+          const wantsPending = /\b(pending|unmarked|baaki|baki|left|not\s*marked)\b/i.test(qLower) || /बाकी/.test(query);
+          if (wantsPending) {
+            pool = pool.filter(l => !recordedIds.has(l.id));
+          }
+
+          const sortAsc = (a, b) => safeCmp(a.date, b.date) || safeCmp(a.startTime, b.startTime);
+          const sortDesc = (a, b) => safeCmp(b.date, a.date) || safeCmp(a.startTime, b.startTime);
+
+          const todayList = pool.filter(l => todaySet.has(String(l.date || '').trim())).sort(sortAsc);
+          const tomorrowList = pool.filter(l => String(l.date || '').trim() === localTomorrow).sort(sortAsc);
+          const upcomingList = pool.filter(l => String(l.date || '').trim() > localToday && !todaySet.has(String(l.date || '').trim())).sort(sortAsc);
+          const todayAndUpcoming = pool.filter(l => todaySet.has(String(l.date || '').trim()) || String(l.date || '').trim() > localToday).sort(sortAsc);
+          const pastList = pool.filter(l => String(l.date || '').trim() && String(l.date || '').trim() < localToday).sort(sortDesc);
+
+          const wantsToday = /\b(today|aaj)\b/i.test(qLower) || /आज/.test(query);
+          const wantsTomorrow = /\b(tomorrow|kal|next\s*day)\b/i.test(qLower) || /कल/.test(query);
+          const wantsUpcoming = /\b(upcoming|next|agla|agli|future)\b/i.test(qLower) || /(अगला|अगली)/.test(query);
+
+          const formatLine = (l) => `${l.subject} (${l.startTime || '--:--'}–${l.endTime || '--:--'}) → ${l.classroom || 'TBA'}`;
+          let selected = [];
+          let replyTitle = isFaculty ? 'Your Lectures & Rooms' : 'Lectures & Classroom Schedule';
+          let replyText = '';
+
+          if (wantsToday) {
+            if (todayList.length) {
+              selected = todayList;
+              replyTitle = `Today's Lectures & Rooms (${localToday})`;
+              replyText = `Today (${localToday}): ${todayList.slice(0, 3).map(formatLine).join(' | ')}${todayList.length > 3 ? ` (+${todayList.length - 3} more)` : ''}.`;
+            } else if (upcomingList.length) {
+              selected = upcomingList;
+              replyTitle = 'Lecture Schedule & Rooms';
+              replyText = `No lecture scheduled for today (${localToday}). Next lecture: ${formatLine(upcomingList[0])} on ${upcomingList[0].date}.`;
+            } else if (pastList.length) {
+              selected = pastList;
+              replyTitle = 'Recent Lectures & Rooms';
+              replyText = `No lecture scheduled for today (${localToday}). Showing your ${pastList.length} recent lecture(s) with classrooms:`;
+            }
+          } else if (wantsTomorrow) {
+            if (tomorrowList.length) {
+              selected = tomorrowList;
+              replyTitle = `Tomorrow's Lectures & Rooms (${localTomorrow})`;
+              replyText = `Tomorrow (${localTomorrow}): ${tomorrowList.slice(0, 3).map(formatLine).join(' | ')}${tomorrowList.length > 3 ? ` (+${tomorrowList.length - 3} more)` : ''}.`;
+            } else if (todayAndUpcoming.length) {
+              selected = todayAndUpcoming;
+              replyTitle = 'Upcoming Lectures & Rooms';
+              replyText = `No lecture scheduled for tomorrow (${localTomorrow}). Next scheduled: ${formatLine(todayAndUpcoming[0])} on ${todayAndUpcoming[0].date}.`;
+            } else if (pastList.length) {
+              selected = pastList;
+              replyTitle = 'Recent Lectures & Rooms';
+              replyText = `No lecture scheduled for tomorrow (${localTomorrow}). Showing recent scheduled lecture(s):`;
+            }
+          } else if (wantsUpcoming) {
+            if (todayAndUpcoming.length) {
+              selected = todayAndUpcoming;
+              replyTitle = 'Upcoming Lectures & Rooms';
+              replyText = `Next scheduled: ${formatLine(todayAndUpcoming[0])} on ${todayAndUpcoming[0].date}${todayAndUpcoming.length > 1 ? ` (${todayAndUpcoming.length} upcoming total)` : ''}.`;
+            } else if (pastList.length) {
+              selected = pastList;
+              replyTitle = 'Recent Lectures & Rooms';
+              replyText = `No upcoming lectures from ${localToday} onward. Showing recent scheduled lecture(s):`;
+            }
+          } else {
+            if (todayList.length) {
+              selected = todayAndUpcoming;
+              replyText = `Today (${localToday}): ${todayList.slice(0, 3).map(formatLine).join(' | ')}${upcomingList.length ? ` • +${upcomingList.length} upcoming.` : ''}`;
+            } else if (upcomingList.length) {
+              selected = upcomingList;
+              replyText = `No lecture today (${localToday}). Next lecture: ${formatLine(upcomingList[0])} on ${upcomingList[0].date}.`;
+            } else if (pastList.length) {
+              selected = pastList;
+              replyText = `No upcoming lectures from ${localToday} onward. Showing your ${pastList.length} scheduled lecture(s) with classrooms:`;
+            }
+          }
+
+          if (!selected.length) {
+            replyText = wantsPending
+              ? 'Great! All matching scheduled lectures already have recorded attendance.'
+              : (isFaculty
+                ? `No lectures are currently assigned to your account (${state.session?.name || 'Faculty'})${yearFilter !== 'All' ? ' for ' + yearFilter : ''}. Ask Admin to schedule a lecture under your Faculty ID/Name.`
+                : `No lectures found in the timetable${yearFilter !== 'All' ? ' for ' + yearFilter : ''}.`);
+          } else if (selected.length > 12) {
+            replyText += ` (Showing first 12 of ${selected.length} — click Open Timetable for full view.)`;
+          }
+
+          pushReply({
+            title: `${replyTitle}${yearFilter !== 'All' ? ' • ' + yearFilter : ''}`,
+            badge: scopeLabel,
+            text: replyText,
+            lectures: selected.slice(0, 12).map(l => formatAssistantLectureItem(l, recordedIds, todaySet, localTomorrow)),
+            timetableNav: { year: yearFilter }
+          });
+          return;
+        }
+
+        // 7. Percentage Threshold Filter ("75% se kam wale bachche", "Below 70%", "Below 60%", "Below 50%")
         const pctMatch =
           qLower.match(/(\d{1,3})\s*%/) ||
           qLower.match(/(?:below|under|less\s*than|se\s*kam|kam|neeche|niche|<=|<)\s*(\d{1,3})/i) ||
           qLower.match(/(\d{1,3})\s*(?:se\s*kam|below|under|kam)/i);
         const hasThresholdCue = Boolean(
           pctMatch ||
-          /\b(kam|below|under|less|defaulter|defaulters|bachche|bacho|students)\b/i.test(qLower)
+          /\b(kam|below|under|less|defaulter|defaulters|bachche|bacho)\b/i.test(qLower)
         );
         if (hasThresholdCue && !/\b(today|aaj|status|summary)\b/i.test(qLower)) {
           const threshold = pctMatch ? Math.max(1, Math.min(100, Number(pctMatch[1]))) : 75;
@@ -6855,17 +7026,8 @@ function doGet(e) {
           return;
         }
 
-        // 7. Today's Summary / Aaj ka status
-        if (/\b(today|aaj|status|summary|overview|report|lectures?)\b/i.test(qLower)) {
-          const now = new Date();
-          const localToday = [
-            now.getFullYear(),
-            String(now.getMonth() + 1).padStart(2, '0'),
-            String(now.getDate()).padStart(2, '0')
-          ].join('-');
-          const isoToday = now.toISOString().slice(0, 10);
-          const todaySet = new Set([localToday, isoToday]);
-
+        // 8. Today's Summary / Aaj ka status
+        if (/\b(today|aaj|status|summary|overview|report|students?)\b/i.test(qLower) || /आज/.test(query)) {
           const todayLectures = scopedLectures.filter(l => todaySet.has(String(l.date || '').trim()));
           const todayRecorded = todayLectures.filter(l => recordedIds.has(l.id)).length;
           const todayPending = todayLectures.length - todayRecorded;
@@ -6881,26 +7043,22 @@ function doGet(e) {
               { label: 'Total Students', value: String(filteredStudentsPool.length) },
               { label: 'Defaulters (≤75%)', value: String(totalDefaulters) }
             ],
-            lectures: todayLectures.slice(0, 6).map(l => ({
-              subject: l.subject,
-              year: l.year,
-              time: `${l.startTime}–${l.endTime}`,
-              recorded: recordedIds.has(l.id)
-            }))
+            lectures: todayLectures.slice(0, 6).map(l => formatAssistantLectureItem(l, recordedIds, todaySet, localTomorrow))
           });
           return;
         }
 
-        // 8. Help / Fallback
+        // 9. Help / Fallback
         pushReply({
           title: 'Available Smart Commands',
           badge: scopeLabel,
-          text: 'Try commands like: "Today\'s summary", "Aaj ka status", "75% se kam wale bachche", "Below 50% TY", "Critical defaulters", "High defaulters", "Defaulter sheet bana ke do", "Export full Excel", "Attendance CSV", or "Timetable CSV".'
+          text: 'Try: "Mera lecture kis room me hai", "Today status", "Kal ka timetable", "75% se kam wale bachche", "Below 50% TY", "Critical defaulters", "Defaulter sheet bana ke do", "Export full Excel", "Attendance CSV", or "Timetable CSV".'
         });
       }
 
       const ASSISTANT_QUICK_CHIPS = [
         'Today Status',
+        'Lecture Rooms',
         'Below 75%',
         'Defaulter CSV'
       ];
@@ -6964,14 +7122,27 @@ function doGet(e) {
               ${Array.isArray(msg.lectures) && msg.lectures.length ? `
                 <div class="space-y-1.5 pt-1">
                   ${msg.lectures.map(l => `
-                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-stone-50 border border-stone-200 text-[11px]">
-                      <div class="min-w-0 truncate">
-                        <span class="font-medium text-slate-800">${esc(l.subject)}</span>
-                        <span class="text-slate-500"> • ${esc(l.year)} (${esc(l.time)})</span>
+                    <div class="px-2.5 py-2 rounded-lg bg-stone-50 border border-stone-200 text-[11px] space-y-1.5">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0 font-semibold text-slate-900 leading-snug">${esc(l.subject)}</div>
+                        <span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold ${l.recorded ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}">
+                          ${l.recorded ? 'Recorded' : 'Pending'}
+                        </span>
                       </div>
-                      <span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold ${l.recorded ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'}">
-                        ${l.recorded ? 'Recorded' : 'Pending'}
-                      </span>
+                      <div class="flex flex-wrap items-center justify-between gap-1.5">
+                        <div class="flex flex-wrap items-center gap-1">
+                          <span class="px-1.5 py-0.5 rounded bg-slate-900 text-white font-semibold">Room: ${esc(l.classroom || 'TBA')}</span>
+                          ${l.date ? `<span class="px-1.5 py-0.5 rounded bg-white border border-stone-200 text-slate-700">${esc(l.date)}${l.dateTag ? ' (' + esc(l.dateTag) + ')' : ''}</span>` : ''}
+                          <span class="px-1.5 py-0.5 rounded bg-white border border-stone-200 text-slate-700">${esc(l.time)}</span>
+                          <span class="text-slate-600">${esc(l.year)}${!isFaculty && l.facultyName ? ' • ' + esc(l.facultyName) : ''}</span>
+                        </div>
+                        ${isFaculty && l.id ? `
+                          <button type="button" onclick="window.assistantJumpToLecture('${esc(l.id)}')"
+                            class="px-2 py-0.5 rounded text-[10px] font-semibold ${l.recorded ? 'bg-white text-slate-700 border border-stone-300 hover:bg-stone-100' : 'bg-slate-800 text-white hover:bg-slate-900'}">
+                            ${l.recorded ? 'View' : 'Mark'}
+                          </button>
+                        ` : ''}
+                      </div>
                     </div>
                   `).join('')}
                 </div>
@@ -7007,7 +7178,7 @@ function doGet(e) {
                 </div>
               ` : ''}
 
-              ${(rows.length || msg.defaulterNav) ? `
+              ${(rows.length || msg.defaulterNav || msg.timetableNav) ? `
                 <div class="flex flex-wrap gap-1.5 pt-1">
                   ${rows.length ? `
                     <button type="button" onclick="window.exportAssistantFilteredCSV(${idx})"
@@ -7021,13 +7192,19 @@ function doGet(e) {
                       <i data-lucide="external-link" class="w-3 h-3"></i> Open in Defaulters Tab
                     </button>
                   ` : ''}
+                  ${msg.timetableNav ? `
+                    <button type="button" onclick="window.openAssistantTimetableTab(${idx})"
+                      class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-300">
+                      <i data-lucide="calendar-clock" class="w-3 h-3"></i> Open Timetable
+                    </button>
+                  ` : ''}
                 </div>
               ` : ''}
             </div>
           `;
         }).join('') : `
           <div class="text-center text-xs text-slate-500 py-8 px-3">
-            Type any attendance query or export command below.
+            Try: &ldquo;Mera lecture kis room me hai&rdquo;, &ldquo;Today status&rdquo;, &ldquo;75% se kam wale bachche&rdquo;, or &ldquo;Defaulter CSV&rdquo;.
           </div>
         `;
 
@@ -7068,7 +7245,7 @@ function doGet(e) {
             <form id="erp-assistant-form" onsubmit="window.submitAssistantForm(event)" class="p-3 border-t border-stone-200 bg-white flex items-center gap-2 shrink-0">
               <input id="assistant-command-input" type="text" value="${esc(state.assistant.draft)}"
                 oninput="window.updateAssistantDraft(this.value)"
-                placeholder="Type command (e.g. 75% se kam wale bachche)..."
+                placeholder="Ask room, lectures, defaulters, CSV..."
                 class="flex-1 min-w-0 px-3 py-2 text-xs border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
               <button type="submit" class="px-3.5 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg shrink-0">
                 Run
@@ -7147,6 +7324,24 @@ function doGet(e) {
         state.filters.defaulterSearch = '';
         state.assistant.open = false;
         window.switchTab('defaulters');
+      };
+
+      window.openAssistantTimetableTab = (msgIdx) => {
+        const role = state.session?.role;
+        if (role !== 'admin' && role !== 'faculty') return;
+        const msg = state.assistant.messages[msgIdx];
+        if (msg?.timetableNav) {
+          state.filters.timetableYear = msg.timetableNav.year || 'All';
+          state.filters.timetableWeek = 'All';
+        }
+        state.assistant.open = false;
+        window.switchTab('timetable');
+      };
+
+      window.assistantJumpToLecture = (lectureId) => {
+        if (state.session?.role !== 'faculty' || !lectureId) return;
+        state.assistant.open = false;
+        window.jumpToTakeAttendance(lectureId);
       };
 
       // =========================================================================
