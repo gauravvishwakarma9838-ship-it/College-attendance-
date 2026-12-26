@@ -893,28 +893,13 @@
       function openFacultyProfileModal() {
         const fac = getCurrentFacultyRecord();
         if (!fac) return;
-        const scopedLectures = state.timetable
-          .filter(l => isLectureOwnedByCurrentFaculty(l))
-          .sort((a, b) => safeCmp(a.date, b.date) || safeCmp(a.startTime, b.startTime));
-        const recordedIds = getRecordedLectureIds();
-        const recordedCount = scopedLectures.filter(l => recordedIds.has(l.id)).length;
-        const pendingCount = Math.max(0, scopedLectures.length - recordedCount);
+        const scopedLectures = state.timetable.filter(l => isLectureOwnedByCurrentFaculty(l));
         const subjects = getFacultyEffectiveSubjects(fac, scopedLectures);
-        const rooms = Array.from(new Set(scopedLectures.map(l => String(l.classroom || '').trim()).filter(Boolean)));
         const initials = getFacultyInitials(fac.name);
-
-        const now = new Date();
-        const localToday = [
-          now.getFullYear(),
-          String(now.getMonth() + 1).padStart(2, '0'),
-          String(now.getDate()).padStart(2, '0')
-        ].join('-');
-        const nextLec = scopedLectures.find(l => String(l.date || '').trim() >= localToday) || scopedLectures[0] || null;
 
         openModal({
           title: 'Faculty Profile',
-          subtitle: 'Account identity, assigned subjects & schedule overview',
-          maxWidth: 'max-w-lg',
+          maxWidth: 'max-w-md',
           bodyHtml: `
             <div class="space-y-4">
               <div class="flex items-center gap-3.5 p-3.5 rounded-xl bg-stone-50 border border-stone-200">
@@ -924,67 +909,42 @@
                 <div class="min-w-0 flex-1">
                   <div class="flex flex-wrap items-center gap-1.5">
                     <h4 class="text-base font-bold text-slate-900 truncate">${esc(fac.name)}</h4>
-                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Active Faculty</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Faculty</span>
                   </div>
-                  <div class="flex flex-wrap items-center gap-1.5 mt-1 text-xs text-slate-600">
-                    <span class="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-white border border-stone-300 text-slate-800">${esc(fac.id)}</span>
-                    <span>• ${esc(fac.department)}</span>
-                  </div>
+                  <div class="text-xs text-slate-600 mt-0.5 truncate">${esc(fac.department)}</div>
                 </div>
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                 <div class="p-3 rounded-lg bg-white border border-stone-200">
-                  <div class="text-[11px] text-slate-500">Registered Email</div>
-                  <div class="font-semibold text-slate-900 mt-0.5 break-all">${esc(fac.email || 'Not configured')}</div>
+                  <div class="text-[11px] text-slate-500">Faculty ID</div>
+                  <div class="font-mono font-semibold text-slate-900 mt-0.5">${esc(fac.id)}</div>
                 </div>
                 <div class="p-3 rounded-lg bg-white border border-stone-200">
                   <div class="text-[11px] text-slate-500">Department</div>
                   <div class="font-semibold text-slate-900 mt-0.5">${esc(fac.department)}</div>
+                </div>
+                <div class="p-3 rounded-lg bg-white border border-stone-200 sm:col-span-2">
+                  <div class="text-[11px] text-slate-500">Email Address</div>
+                  <div class="font-semibold text-slate-900 mt-0.5 break-all">${esc(fac.email || 'Not set')}</div>
                 </div>
               </div>
 
               <div class="p-3 rounded-xl bg-white border border-stone-200 space-y-2">
                 <div class="flex items-center justify-between text-xs">
                   <span class="font-semibold text-slate-800">Assigned Subjects</span>
-                  <span class="text-[11px] text-slate-500">${subjects.length} subject${subjects.length === 1 ? '' : 's'}</span>
+                  <span class="text-[11px] text-slate-500">${subjects.length}</span>
                 </div>
                 ${subjects.length ? `
                   <div class="flex flex-wrap gap-1.5">
                     ${subjects.map(sub => `<span class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-stone-100 text-slate-800 border border-stone-200">${esc(sub)}</span>`).join('')}
                   </div>
-                ` : `<p class="text-xs text-slate-500">No subjects assigned yet. Ask Admin to update your Faculty record.</p>`}
+                ` : `<p class="text-xs text-slate-500">No subjects assigned yet.</p>`}
               </div>
-
-              <div class="grid grid-cols-2 gap-2.5 text-xs">
-                <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
-                  <div class="text-[11px] text-slate-500">My Scheduled Lectures</div>
-                  <div class="text-lg font-bold text-slate-900 mt-0.5">${scopedLectures.length}</div>
-                  <div class="text-[11px] text-slate-500">${recordedCount} recorded • ${pendingCount} pending</div>
-                </div>
-                <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
-                  <div class="text-[11px] text-slate-500">Assigned Classrooms</div>
-                  <div class="font-semibold text-slate-900 mt-1 leading-snug">${rooms.length ? esc(rooms.join(', ')) : 'No rooms assigned yet'}</div>
-                </div>
-              </div>
-
-              ${nextLec ? `
-                <div class="p-3 rounded-lg bg-slate-900 text-white text-xs flex items-center justify-between gap-2">
-                  <div class="min-w-0">
-                    <div class="text-[10px] uppercase tracking-wider text-slate-300">Next / Scheduled Lecture</div>
-                    <div class="font-semibold truncate mt-0.5">${esc(nextLec.subject)} • Room: ${esc(nextLec.classroom || 'TBA')}</div>
-                    <div class="text-[11px] text-slate-300 mt-0.5">${esc(nextLec.date)} (${esc(nextLec.startTime)}–${esc(nextLec.endTime)}) • ${esc(nextLec.year)}</div>
-                  </div>
-                </div>
-              ` : ''}
-
-              <p class="text-[11px] text-slate-500">Faculty name, subjects, and password are managed by the College Administrator.</p>
             </div>
           `,
           footerHtml: `
-            <button type="button" onclick="window.closeModal(); window.switchTab('timetable');" class="px-3 py-1.5 text-xs font-medium bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 rounded-lg">Timetable</button>
-            <button type="button" onclick="window.closeModal(); window.switchTab('take_attendance');" class="px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">Take Attendance</button>
-            <button type="button" onclick="window.closeModal()" class="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900">Close</button>
+            <button type="button" onclick="window.closeModal()" class="px-4 py-1.5 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg">Close</button>
           `
         });
       }
@@ -4953,9 +4913,6 @@ function doGet(e) {
                   <button type="button" onclick="window.openFacultyProfileModal()" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] sm:text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-200 rounded-lg">
                     <i data-lucide="user-check" class="w-3.5 h-3.5"></i><span>Profile</span>
                   </button>
-                  <button type="button" onclick="window.switchTab('take_attendance')" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
-                    <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i><span>Attend.</span>
-                  </button>
                 </div>
               </div>
               ${facSubjects.length ? `
@@ -7251,8 +7208,8 @@ function doGet(e) {
             metrics: [
               { label: 'Faculty ID', value: fac.id },
               { label: 'Department', value: fac.department },
-              { label: 'Subjects', value: String(facSubjects.length) },
-              { label: 'My Lectures', value: String(scopedLectures.length) }
+              { label: 'Email', value: fac.email || 'Not set' },
+              { label: 'Subjects', value: String(facSubjects.length) }
             ],
             profileOpenBtn: true
           });
