@@ -4716,25 +4716,24 @@ function doGet(e) {
         });
 
         const cards = [
-          { title: 'Critical Defaulter', range: '0% – 25%', count: counts.critical, badge: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-600' },
-          { title: 'High Defaulter', range: 'Above 25% – 50%', count: counts.high, badge: 'bg-orange-50 text-orange-700 border-orange-200', dot: 'bg-orange-600' },
-          { title: 'Low Defaulter', range: 'Above 50% – 75%', count: counts.low, badge: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-600' },
-          { title: 'Regular Standing', range: 'Above 75% – 100%', count: counts.regular, badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-600' }
+          { title: 'Critical', fullTitle: 'Critical Defaulter', range: '0–25%', count: counts.critical, badge: 'bg-red-50 text-red-700 border-red-200', dot: 'bg-red-600' },
+          { title: 'High', fullTitle: 'High Defaulter', range: '25–50%', count: counts.high, badge: 'bg-orange-50 text-orange-700 border-orange-200', dot: 'bg-orange-600' },
+          { title: 'Low', fullTitle: 'Low Defaulter', range: '50–75%', count: counts.low, badge: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-600' },
+          { title: 'Regular', fullTitle: 'Regular Standing', range: '>75%', count: counts.regular, badge: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-600' }
         ];
 
         return `
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="grid grid-cols-4 gap-1.5 sm:gap-3">
           ${cards.map(c => `
-            <div class="bg-white border border-stone-200 rounded-xl p-4 flex items-center justify-between shadow-xs">
-              <div>
-                <div class="flex items-center gap-2">
-                  <span class="w-2.5 h-2.5 rounded-full ${c.dot}"></span>
-                  <span class="text-xs font-semibold text-slate-700">${c.title}</span>
-                </div>
-                <div class="text-2xl font-bold text-slate-900 mt-1.5">${c.count}</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">${c.range}</div>
+            <div class="bg-white border border-stone-200 rounded-xl p-2 sm:p-3.5 flex flex-col justify-between shadow-xs min-w-0">
+              <div class="flex items-center gap-1 sm:gap-1.5">
+                <span class="w-2 h-2 rounded-full shrink-0 ${c.dot}"></span>
+                <span class="text-[10px] sm:text-xs font-semibold text-slate-700 truncate">${c.title}</span>
               </div>
-              <span class="px-2.5 py-1 rounded-full text-xs font-semibold border ${c.badge}">${c.count} std</span>
+              <div class="flex items-baseline justify-between gap-1 mt-1">
+                <span class="text-lg sm:text-2xl font-bold text-slate-900 leading-none">${c.count}</span>
+                <span class="text-[9px] sm:text-[11px] text-slate-500 truncate">${c.range}</span>
+              </div>
             </div>
           `).join('')}
         </div>
@@ -4762,105 +4761,129 @@ function doGet(e) {
           .slice(0, 6);
 
         return `
-        <div class="space-y-6 fade-in">
+        <div class="space-y-3.5 sm:space-y-5 fade-in">
           ${!isFaculty ? `
-            <div class="bg-white border border-stone-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="bg-white border border-stone-200 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
-                <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">Quick Admin Setup</div>
-                <div class="text-xs text-slate-600 mt-0.5">${state.faculty.length} Faculty • ${totalStudents} Students • ${totalLectures} Scheduled Lectures</div>
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Quick Admin Setup</div>
+                <div class="text-xs text-slate-600 mt-0.5">${state.faculty.length} Faculty • ${totalStudents} Students • ${totalLectures} Lectures</div>
               </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <button type="button" onclick="window.switchTab('faculty'); window.openFacultyFormModal();" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
-                  <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Add Faculty (ID &amp; Password)
+              <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <button type="button" onclick="window.switchTab('faculty'); window.openFacultyFormModal();" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
+                  <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Add Faculty
                 </button>
-                <button type="button" onclick="window.openAddLectureModal()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white hover:bg-stone-50 text-slate-800 border border-stone-300 rounded-lg">
-                  <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i> Schedule Lecture
+                <button type="button" onclick="window.openAddLectureModal()" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] sm:text-xs font-medium bg-white hover:bg-stone-50 text-slate-800 border border-stone-300 rounded-lg">
+                  <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i> Schedule
                 </button>
-                <button type="button" onclick="window.switchTab('students'); window.openStudentFormModal();" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white hover:bg-stone-50 text-slate-800 border border-stone-300 rounded-lg">
+                <button type="button" onclick="window.switchTab('students'); window.openStudentFormModal();" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] sm:text-xs font-medium bg-white hover:bg-stone-50 text-slate-800 border border-stone-300 rounded-lg">
                   <i data-lucide="users" class="w-3.5 h-3.5"></i> Add Student
                 </button>
               </div>
             </div>
           ` : `
-            <div class="bg-white border border-stone-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div class="text-xs font-semibold text-slate-900">${esc(state.session?.name || 'Faculty')} <span class="font-mono text-[11px] font-medium text-slate-500">(${esc(state.session?.userId || '')})</span></div>
-                <div class="text-xs text-slate-500 mt-0.5">${Array.isArray(state.session?.subjects) && state.session.subjects.length ? 'Subjects: ' + esc(state.session.subjects.join(', ')) : 'Showing lectures assigned to you by Admin'}</div>
+            <div class="bg-white border border-stone-200 rounded-xl p-3 sm:p-4 flex items-center justify-between gap-2.5">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-900 truncate">${esc(state.session?.name || 'Faculty')} <span class="font-mono text-[10px] font-medium text-slate-500">(${esc(state.session?.userId || '')})</span></div>
+                <div class="text-[11px] text-slate-500 truncate mt-0.5">${Array.isArray(state.session?.subjects) && state.session.subjects.length ? esc(state.session.subjects.join(', ')) : 'Your assigned lectures only'}</div>
               </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <button type="button" onclick="window.manualFullSync()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-300 rounded-lg">
-                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh Lectures
-                </button>
-                <button type="button" onclick="window.switchTab('take_attendance')" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
-                  <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i> Take Attendance
-                </button>
-              </div>
+              <button type="button" onclick="window.switchTab('take_attendance')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] sm:text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg shrink-0">
+                <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i> Attend.
+              </button>
             </div>
           `}
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-white border border-stone-200 rounded-xl p-4">
-              <div class="flex items-center justify-between text-slate-500 text-xs font-medium">
-                <span>Total Enrolled Students</span>
-                <i data-lucide="users" class="w-4 h-4 text-slate-600"></i>
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
+            <div class="bg-white border border-stone-200 rounded-xl p-2.5 sm:p-4">
+              <div class="flex items-center justify-between text-slate-500 text-[11px] sm:text-xs font-medium gap-1">
+                <span class="truncate">Students</span>
+                <i data-lucide="users" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
               </div>
-              <div class="text-2xl font-bold text-slate-900 mt-2">${totalStudents}</div>
-              <div class="text-xs text-slate-500 mt-1">Across BSc IT (FY / SY / TY)</div>
+              <div class="text-xl sm:text-2xl font-bold text-slate-900 mt-1">${totalStudents}</div>
+              <div class="text-[10px] sm:text-[11px] text-slate-500 truncate">Total Enrolled</div>
             </div>
 
-            <div class="bg-white border border-stone-200 rounded-xl p-4">
-              <div class="flex items-center justify-between text-slate-500 text-xs font-medium">
-                <span>Scheduled Lectures</span>
-                <i data-lucide="calendar-clock" class="w-4 h-4 text-slate-600"></i>
+            <div class="bg-white border border-stone-200 rounded-xl p-2.5 sm:p-4">
+              <div class="flex items-center justify-between text-slate-500 text-[11px] sm:text-xs font-medium gap-1">
+                <span class="truncate">Lectures</span>
+                <i data-lucide="calendar-clock" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
               </div>
-              <div class="text-2xl font-bold text-slate-900 mt-2">${totalLectures}</div>
-              <div class="text-xs text-slate-500 mt-1">${recordedCount} recorded • ${Math.max(0, totalLectures - recordedCount)} pending</div>
+              <div class="text-xl sm:text-2xl font-bold text-slate-900 mt-1">${totalLectures}</div>
+              <div class="text-[10px] sm:text-[11px] text-slate-500 truncate">${recordedCount} done • ${Math.max(0, totalLectures - recordedCount)} pending</div>
             </div>
 
-            <div class="bg-white border border-stone-200 rounded-xl p-4">
-              <div class="flex items-center justify-between text-slate-500 text-xs font-medium">
-                <span>${isFaculty ? 'My Subjects Avg Attendance' : 'Campus Average Attendance'}</span>
-                <i data-lucide="bar-chart-3" class="w-4 h-4 text-slate-600"></i>
+            <div class="bg-white border border-stone-200 rounded-xl p-2.5 sm:p-4">
+              <div class="flex items-center justify-between text-slate-500 text-[11px] sm:text-xs font-medium gap-1">
+                <span class="truncate">${isFaculty ? 'My Avg Att.' : 'Avg Attendance'}</span>
+                <i data-lucide="bar-chart-3" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
               </div>
-              <div class="text-2xl font-bold text-slate-900 mt-2">${avgPct}%</div>
-              <div class="text-xs text-slate-500 mt-1">Target threshold: &gt;75% Regular</div>
+              <div class="text-xl sm:text-2xl font-bold text-slate-900 mt-1">${avgPct}%</div>
+              <div class="text-[10px] sm:text-[11px] text-slate-500 truncate">Target: &gt;75%</div>
             </div>
 
-            <div class="bg-white border border-stone-200 rounded-xl p-4">
-              <div class="flex items-center justify-between text-slate-500 text-xs font-medium">
-                <span>Total Defaulters (&le;75%)</span>
-                <i data-lucide="alert-triangle" class="w-4 h-4 text-slate-600"></i>
+            <div class="bg-white border border-stone-200 rounded-xl p-2.5 sm:p-4">
+              <div class="flex items-center justify-between text-slate-500 text-[11px] sm:text-xs font-medium gap-1">
+                <span class="truncate">Defaulters</span>
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
               </div>
-              <div class="text-2xl font-bold text-slate-900 mt-2">${defaulterCount}</div>
-              <div class="text-xs text-slate-500 mt-1">Low, High &amp; Critical combined</div>
+              <div class="text-xl sm:text-2xl font-bold text-slate-900 mt-1">${defaulterCount}</div>
+              <div class="text-[10px] sm:text-[11px] text-slate-500 truncate">&le;75% combined</div>
             </div>
           </div>
 
           ${renderDefaulterSummaryCards(state.students, isFaculty)}
 
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            <div class="bg-white border border-stone-200 rounded-xl p-5">
-              <h3 class="text-sm font-semibold text-slate-900">Defaulter Category Distribution</h3>
-              <p class="text-xs text-slate-500 mb-4">${isFaculty ? 'Across your assigned lectures only' : 'Breakdown across 0–25%, &gt;25–50%, &gt;50–75%, and &gt;75–100%'}</p>
-              <div class="h-64"><canvas id="chart-defaulter-categories"></canvas></div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+            <div class="bg-white border border-stone-200 rounded-xl p-3.5 sm:p-4">
+              <h3 class="text-xs sm:text-sm font-semibold text-slate-900">Defaulter Distribution</h3>
+              <p class="text-[11px] text-slate-500 mb-2">${isFaculty ? 'Your assigned lectures' : '0–25%, 25–50%, 50–75%, >75%'}</p>
+              <div class="h-44 sm:h-56"><canvas id="chart-defaulter-categories"></canvas></div>
             </div>
 
-            <div class="bg-white border border-stone-200 rounded-xl p-5">
-              <h3 class="text-sm font-semibold text-slate-900">Subject-Wise Average Attendance</h3>
-              <p class="text-xs text-slate-500 mb-4">${isFaculty ? 'Showing only your assigned subjects' : 'Aggregated across recorded BSc IT lectures'}</p>
-              <div class="h-64"><canvas id="chart-subject-attendance"></canvas></div>
+            <div class="bg-white border border-stone-200 rounded-xl p-3.5 sm:p-4">
+              <h3 class="text-xs sm:text-sm font-semibold text-slate-900">Subject-Wise Attendance</h3>
+              <p class="text-[11px] text-slate-500 mb-2">${isFaculty ? 'Your assigned subjects' : 'Recorded lectures avg'}</p>
+              <div class="h-44 sm:h-56"><canvas id="chart-subject-attendance"></canvas></div>
             </div>
           </div>
 
           <div class="bg-white border border-stone-200 rounded-xl overflow-hidden">
-            <div class="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
-              <div>
-                <h3 class="text-sm font-semibold text-slate-900">${isFaculty ? 'My Scheduled Lectures &amp; Rooms' : 'Recent &amp; Scheduled Lectures'}</h3>
-                <p class="text-xs text-slate-500">${isFaculty ? `Showing ONLY lectures assigned to ${esc(state.session?.name || 'you')} (${esc(state.session?.userId || '')})` : 'Admin-scheduled lectures synced across Faculty &amp; Student portals'}</p>
+            <div class="px-3.5 sm:px-5 py-3 border-b border-stone-200 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <h3 class="text-xs sm:text-sm font-semibold text-slate-900 truncate">${isFaculty ? 'My Lectures &amp; Rooms' : 'Scheduled Lectures'}</h3>
+                <p class="text-[11px] text-slate-500 truncate">${isFaculty ? `Only lectures assigned to ${esc(state.session?.name || 'you')}` : 'Admin-scheduled lectures'}</p>
               </div>
-              <button onclick="window.switchTab('timetable')" class="text-xs font-semibold text-slate-800 hover:underline">${isFaculty ? 'View My Timetable' : 'Manage Timetable'} &rarr;</button>
+              <button onclick="window.switchTab('timetable')" class="text-[11px] sm:text-xs font-semibold text-slate-800 hover:underline shrink-0">${isFaculty ? 'All' : 'Manage'} &rarr;</button>
             </div>
-            <div class="overflow-x-auto">
+
+            <!-- Mobile Compact Card List (Zero Horizontal Scroll) -->
+            <div class="sm:hidden divide-y divide-stone-200">
+              ${upcomingLectures.length ? upcomingLectures.map(l => {
+          const isRec = recordedIds.has(l.id);
+          return `
+                  <div class="p-3 flex items-center justify-between gap-2.5">
+                    <div class="min-w-0">
+                      <div class="text-xs font-semibold text-slate-900 truncate">${esc(l.subject)} <span class="font-normal text-slate-500">(${esc(l.year.replace(' Year', ''))})</span></div>
+                      <div class="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-slate-600">
+                        <span class="px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200 font-medium text-slate-800">${esc(l.classroom)}</span>
+                        <span>${esc(l.date)} • ${esc(l.startTime)}–${esc(l.endTime)}</span>
+                      </div>
+                    </div>
+                    <div class="shrink-0">
+                      ${isRec
+              ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Recorded</span>`
+              : (state.session?.role === 'faculty'
+                ? `<button onclick="window.jumpToTakeAttendance('${esc(l.id)}')" class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-medium">Mark</button>`
+                : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-stone-100 text-slate-600 border border-stone-200">Pending</span>`
+              )
+            }
+                    </div>
+                  </div>
+                `;
+        }).join('') : `<div class="p-4 text-center text-xs text-slate-500">${isFaculty ? 'No lectures assigned to you yet.' : 'No scheduled lectures yet.'}</div>`}
+            </div>
+
+            <!-- Desktop Table -->
+            <div class="hidden sm:block overflow-x-auto">
               <table class="w-full text-left text-xs">
                 <thead class="bg-stone-50 text-slate-600 border-b border-stone-200">
                   <tr>
@@ -5687,33 +5710,33 @@ function doGet(e) {
         }
 
         return `
-        <div class="space-y-5 fade-in">
-          <div class="bg-white border border-stone-200 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-4 fade-in">
+          <div class="bg-white border border-stone-200 rounded-xl p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 class="text-base font-semibold text-slate-900">Lecture Timetable</h2>
-              <p class="text-xs text-slate-500">
+              <h2 class="text-sm sm:text-base font-semibold text-slate-900">Lecture Timetable</h2>
+              <p class="text-[11px] sm:text-xs text-slate-500">
                 ${isStudentView
-            ? `Showing lectures scheduled by Admin for ${esc(stu?.department || 'BSc IT')} — ${esc(stu?.year || '')}`
+            ? `Lectures for ${esc(stu?.department || 'BSc IT')} — ${esc(stu?.year || '')}`
             : (isFaculty
-              ? `Showing only your assigned lectures (${esc(state.session?.name || '')}). New lectures are scheduled by Admin.`
-              : 'Lectures scheduled by Admin automatically reflect across assigned Faculty & Student portals.')}
+              ? `Your assigned lectures & rooms (${esc(state.session?.name || '')})`
+              : 'Admin-scheduled lectures across Faculty & Student portals')}
               </p>
             </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <select onchange="window.setFilter('timetableWeek', this.value)" class="px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white">
+            <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+              <select onchange="window.setFilter('timetableWeek', this.value)" class="w-full sm:w-auto px-2.5 py-2 text-xs border border-stone-300 rounded-lg bg-white">
                 <option value="All" ${state.filters.timetableWeek === 'All' ? 'selected' : ''}>All Weeks</option>
                 ${weeks.map(w => `<option value="${w}" ${state.filters.timetableWeek === w ? 'selected' : ''}>${esc(formatWeekLabel(w))}</option>`).join('')}
               </select>
               ${!isStudentView ? `
-                <select onchange="window.setFilter('timetableYear', this.value)" class="px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white">
+                <select onchange="window.setFilter('timetableYear', this.value)" class="w-full sm:w-auto px-2.5 py-2 text-xs border border-stone-300 rounded-lg bg-white">
                   <option value="All" ${state.filters.timetableYear === 'All' ? 'selected' : ''}>All Years</option>
                   ${YEARS.map(y => `<option value="${y}" ${state.filters.timetableYear === y ? 'selected' : ''}>${y}</option>`).join('')}
                 </select>
                 ${isAdmin ? `
-                  <button onclick="window.switchTab('faculty'); window.openFacultyFormModal();" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white hover:bg-stone-50 text-slate-800 border border-stone-300 rounded-lg">
+                  <button onclick="window.switchTab('faculty'); window.openFacultyFormModal();" class="col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium bg-white hover:bg-stone-50 text-slate-800 border border-stone-300 rounded-lg">
                     <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Add Faculty
                   </button>
-                  <button onclick="window.openAddLectureModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
+                  <button onclick="window.openAddLectureModal()" class="col-span-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
                     <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Lecture
                   </button>
                 ` : ''}
@@ -5721,7 +5744,45 @@ function doGet(e) {
             </div>
           </div>
 
-          <div class="bg-white border border-stone-200 rounded-xl overflow-hidden">
+          <!-- Mobile Single-Screen Cards (Zero Horizontal Scroll) -->
+          <div class="md:hidden space-y-2.5">
+            ${list.length ? list.map(l => {
+              const isRec = recordedIds.has(l.id);
+              const myStatus = attByLec.get(l.id);
+              return `
+                <div class="bg-white border border-stone-200 rounded-xl p-3.5 space-y-2 shadow-xs">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-sm font-semibold text-slate-900 leading-snug">${esc(l.subject)}</div>
+                      <div class="text-[11px] text-slate-500 mt-0.5">${esc(l.department)} • ${esc(l.year)}${!isFaculty ? ' • ' + esc(l.facultyName) : ''}</div>
+                    </div>
+                    <div class="shrink-0 flex items-center gap-1.5">
+                      ${isStudentView ? (
+                        myStatus
+                          ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${myStatus === 'Present' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'}">${esc(myStatus)}</span>`
+                          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-stone-100 text-slate-600 border border-stone-200">Pending</span>`
+                      ) : (isFaculty ? `
+                        <button onclick="window.jumpToTakeAttendance('${esc(l.id)}')" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg ${isRec ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-800 text-white hover:bg-slate-900'}">
+                          ${isRec ? 'Recorded' : 'Mark'}
+                        </button>
+                      ` : `
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-medium border ${isRec ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-stone-100 text-slate-600 border-stone-200'}">${isRec ? 'Recorded' : 'Pending'}</span>
+                        <button onclick="window.deleteLecture('${esc(l.id)}')" class="px-2 py-1 text-[11px] font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg">Delete</button>
+                      `)}
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-stone-100 text-[11px]">
+                    <span class="px-2 py-0.5 rounded bg-stone-100 border border-stone-200 font-semibold text-slate-800">Room: ${esc(l.classroom)}</span>
+                    <span class="px-2 py-0.5 rounded bg-stone-50 border border-stone-200 text-slate-700">${esc(l.date)}</span>
+                    <span class="px-2 py-0.5 rounded bg-stone-50 border border-stone-200 text-slate-700">${esc(l.startTime)}–${esc(l.endTime)} (${l.durationHours}h)</span>
+                  </div>
+                </div>
+              `;
+            }).join('') : `<div class="bg-white border border-stone-200 rounded-xl p-6 text-center text-xs text-slate-500">${isFaculty ? 'No lectures assigned to you yet. Ask Admin to schedule lectures under your Faculty ID/Name.' : 'No lectures scheduled for this filter.'}</div>`}
+          </div>
+
+          <!-- Tablet / Desktop Table -->
+          <div class="hidden md:block bg-white border border-stone-200 rounded-xl overflow-hidden">
             <div class="overflow-x-auto">
               <table class="w-full text-left text-xs">
                 <thead class="bg-stone-50 text-slate-600 border-b border-stone-200">
