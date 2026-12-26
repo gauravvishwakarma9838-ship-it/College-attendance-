@@ -1163,8 +1163,11 @@
         };
 
         const runPush = async () => {
-          state.syncing = true;
-          updateSyncBadgeUI();
+          if (!silent) {
+            state.syncing = true;
+            updateSyncBadgeUI();
+          }
+          const prevWarnShown = state.session?.role === 'admin' && state.settings.serverApiVersion !== null && state.settings.serverApiVersion < REQUIRED_APPS_SCRIPT_VERSION;
           let lastOk = false;
 
           try {
@@ -1187,7 +1190,8 @@
             state.syncing = false;
             pendingPushPromise = null;
             updateSyncBadgeUI();
-            if (state.session?.role === 'admin' && state.settings.serverApiVersion !== null && state.settings.serverApiVersion < REQUIRED_APPS_SCRIPT_VERSION) {
+            const nowNeedsWarn = state.session?.role === 'admin' && state.settings.serverApiVersion !== null && state.settings.serverApiVersion < REQUIRED_APPS_SCRIPT_VERSION;
+            if (!prevWarnShown && nowNeedsWarn) {
               render(true);
             }
           }
@@ -1205,8 +1209,12 @@
           if (!pushedOk) return false;
         }
 
-        state.syncing = true;
-        updateSyncBadgeUI();
+        if (!silent) {
+          state.syncing = true;
+          updateSyncBadgeUI();
+        }
+
+        const beforeSnapshot = JSON.stringify([state.students, state.faculty, state.timetable, state.attendance]);
 
         try {
           const controller = new AbortController();
@@ -1323,7 +1331,8 @@
             sanitizeStateRecords();
             saveCollection('settings');
             if (!silent) showToast('Pulled latest records from Google Sheets.', 'success');
-            return true;
+            const afterSnapshot = JSON.stringify([state.students, state.faculty, state.timetable, state.attendance]);
+            return !silent || afterSnapshot !== beforeSnapshot;
           }
           return false;
         } catch (err) {
@@ -1341,15 +1350,15 @@
         const el = document.getElementById('header-sync-badge');
         if (!el) return;
         if (state.syncing) {
-          el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-stone-200 text-slate-700"><span class="w-2 h-2 rounded-full bg-slate-600 animate-pulse"></span>Syncing...</span>`;
+          el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2 sm:px-2.5 py-1 rounded-full bg-stone-200 text-slate-700"><span class="w-2 h-2 rounded-full bg-slate-600 animate-pulse"></span><span class="hidden sm:inline">Syncing...</span></span>`;
         } else if (isAppsScriptConfigured() && state.session?.token) {
           if (state.settings.pendingSync && state.session?.role !== 'student') {
-            el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-amber-600"></span>Auto-Sync Queued</span>`;
+            el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-amber-600"></span><span class="hidden sm:inline">Sync Pending</span><span class="sm:hidden">Pending</span></span>`;
           } else {
-            el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-emerald-600"></span>Auto-Sync On (6-Mo)</span>`;
+            el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-emerald-600"></span><span class="hidden sm:inline">Synced (6-Mo)</span><span class="sm:hidden">Synced</span></span>`;
           }
         } else if (isAppsScriptConfigured()) {
-          el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-amber-600"></span>Sign In Once for 6-Mo Sync</span>`;
+          el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs px-2 sm:px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-amber-600"></span><span class="hidden sm:inline">Sign In Once for 6-Mo Sync</span><span class="sm:hidden">Sign In</span></span>`;
         } else {
           el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-stone-100 border border-stone-200 text-slate-500">Local Mode</span>`;
         }
@@ -4685,17 +4694,17 @@ function doGet(e) {
         }
         if (role === 'faculty') {
           return [
-            { id: 'dashboard', label: 'Faculty Overview', icon: 'layout-dashboard' },
-            { id: 'defaulters', label: 'Weekly & Subject Defaulters', icon: 'alert-octagon' },
-            { id: 'take_attendance', label: 'Take Attendance', icon: 'clipboard-check' },
-            { id: 'attendance_logs', label: 'Attendance Records', icon: 'file-spreadsheet' },
-            { id: 'timetable', label: 'Lecture Timetable', icon: 'calendar-clock' }
+            { id: 'dashboard', label: 'Faculty Overview', mobileLabel: 'Overview', icon: 'layout-dashboard' },
+            { id: 'defaulters', label: 'Weekly & Subject Defaulters', mobileLabel: 'Defaulters', icon: 'alert-octagon' },
+            { id: 'take_attendance', label: 'Take Attendance', mobileLabel: 'Attend.', icon: 'clipboard-check' },
+            { id: 'attendance_logs', label: 'Attendance Records', mobileLabel: 'Records', icon: 'file-spreadsheet' },
+            { id: 'timetable', label: 'Lecture Timetable', mobileLabel: 'Timetable', icon: 'calendar-clock' }
           ];
         }
         return [
-          { id: 'student_dashboard', label: 'My Attendance & Status', icon: 'user-check' },
-          { id: 'student_timetable', label: 'Lecture Timetable', icon: 'calendar-clock' },
-          { id: 'student_history', label: 'My Lecture History', icon: 'history' }
+          { id: 'student_dashboard', label: 'My Attendance & Status', mobileLabel: 'Status', icon: 'user-check' },
+          { id: 'student_timetable', label: 'Lecture Timetable', mobileLabel: 'Timetable', icon: 'calendar-clock' },
+          { id: 'student_history', label: 'My Lecture History', mobileLabel: 'History', icon: 'history' }
         ];
       }
 
@@ -6135,14 +6144,16 @@ function doGet(e) {
         else if (state.activeTab === 'student_history') mainHtml = renderStudentHistoryTab();
 
         const activeTitle = navItems.find(n => n.id === state.activeTab)?.label || 'Dashboard';
+        const useMobileBottomBar = role === 'faculty' || role === 'student';
 
         return `
         <div class="min-h-screen flex bg-stone-100">
-          <!-- Mobile Sidebar Backdrop -->
-          ${state.mobileSidebarOpen ? `<div onclick="window.toggleMobileSidebar(false)" class="fixed inset-0 bg-slate-900/40 z-30 lg:hidden"></div>` : ''}
+          ${!useMobileBottomBar && state.mobileSidebarOpen ? `<div onclick="window.toggleMobileSidebar(false)" class="fixed inset-0 bg-slate-900/40 z-30 lg:hidden"></div>` : ''}
 
-          <!-- Sidebar -->
-          <aside class="fixed lg:static inset-y-0 left-0 z-40 w-64 bg-slate-900 text-stone-100 flex flex-col transition-transform duration-200 ${state.mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}">
+          <!-- Sidebar (Always visible on desktop; slide drawer on mobile ONLY for Admin; Faculty & Student use clean bottom bar on mobile) -->
+          <aside class="${useMobileBottomBar
+            ? 'hidden lg:flex lg:static inset-y-0 left-0 z-40 w-64 bg-slate-900 text-stone-100 flex-col'
+            : `fixed lg:static inset-y-0 left-0 z-40 w-64 bg-slate-900 text-stone-100 flex flex-col transition-transform duration-200 ${state.mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}">
             <div class="px-5 py-5 border-b border-slate-800 flex items-center justify-between">
               <div class="flex items-center gap-2.5">
                 <img src="./favicon.svg" alt="EduPulse College ERP logo" width="32" height="32" class="w-8 h-8 rounded-lg shrink-0" />
@@ -6151,9 +6162,11 @@ function doGet(e) {
                   <div class="text-[11px] text-slate-300 capitalize">${esc(role)} Portal</div>
                 </div>
               </div>
-              <button type="button" aria-label="Close navigation menu" onclick="window.toggleMobileSidebar(false)" class="lg:hidden p-1 text-slate-300 hover:text-white rounded">
-                <i data-lucide="x" aria-hidden="true" class="w-5 h-5"></i>
-              </button>
+              ${!useMobileBottomBar ? `
+                <button type="button" aria-label="Close navigation menu" onclick="window.toggleMobileSidebar(false)" class="lg:hidden p-1 text-slate-300 hover:text-white rounded">
+                  <i data-lucide="x" aria-hidden="true" class="w-5 h-5"></i>
+                </button>
+              ` : ''}
             </div>
 
             <nav aria-label="Main Navigation" class="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
@@ -6188,17 +6201,22 @@ function doGet(e) {
 
           <!-- Main Content Area -->
           <div class="flex-1 flex flex-col min-w-0">
-            <header class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-stone-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
-              <div class="flex items-center gap-3 min-w-0">
-                <button type="button" aria-label="Open navigation menu" onclick="window.toggleMobileSidebar(true)" class="lg:hidden p-2 rounded-lg border border-stone-300 text-slate-700 hover:bg-stone-100">
-                  <i data-lucide="menu" aria-hidden="true" class="w-5 h-5"></i>
-                </button>
+            <header class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-stone-200 px-3.5 sm:px-6 py-3 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                ${!useMobileBottomBar ? `
+                  <button type="button" aria-label="Open navigation menu" onclick="window.toggleMobileSidebar(true)" class="lg:hidden p-2 rounded-lg border border-stone-300 text-slate-700 hover:bg-stone-100">
+                    <i data-lucide="menu" aria-hidden="true" class="w-5 h-5"></i>
+                  </button>
+                ` : `
+                  <img src="./favicon.svg" alt="EduPulse" width="28" height="28" class="lg:hidden w-7 h-7 rounded-lg shrink-0" />
+                `}
                 <div class="min-w-0">
-                  <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">${esc(activeTitle)}</h1>
+                  <h1 class="text-sm sm:text-lg font-bold text-slate-900 truncate">${esc(activeTitle)}</h1>
+                  ${useMobileBottomBar ? `<div class="lg:hidden text-[11px] text-slate-500 truncate">${esc(state.session.name)}</div>` : ''}
                 </div>
               </div>
 
-              <div class="flex items-center gap-2.5 shrink-0">
+              <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
                 <div id="header-sync-badge"></div>
                 ${(role === 'admin' || role === 'faculty') ? `
                   <button type="button" onclick="window.toggleAssistant()" title="Open Smart ERP Assistant"
@@ -6210,10 +6228,15 @@ function doGet(e) {
                 <button type="button" aria-label="Sync with Google Sheets" onclick="window.manualFullSync()" title="${role === 'student' ? 'Refresh Latest Attendance' : 'Sync with Google Sheets'}" class="p-2 rounded-lg border border-stone-300 text-slate-700 hover:bg-stone-100 hover:text-slate-900">
                   <i data-lucide="refresh-cw" aria-hidden="true" class="w-4 h-4"></i>
                 </button>
+                ${useMobileBottomBar ? `
+                  <button type="button" aria-label="Sign Out" onclick="window.logout()" title="Sign Out" class="lg:hidden p-2 rounded-lg border border-stone-300 text-slate-700 hover:bg-red-50 hover:text-red-700 hover:border-red-200">
+                    <i data-lucide="log-out" aria-hidden="true" class="w-4 h-4"></i>
+                  </button>
+                ` : ''}
               </div>
             </header>
 
-            <main class="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+            <main class="flex-1 p-4 sm:p-6 ${useMobileBottomBar ? 'pb-24 lg:pb-6' : ''} max-w-7xl w-full mx-auto">
               ${role === 'admin' && state.settings.serverApiVersion !== null && state.settings.serverApiVersion < REQUIRED_APPS_SCRIPT_VERSION ? `
                 <div class="mb-5 p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div class="text-xs leading-relaxed">
@@ -6229,6 +6252,27 @@ function doGet(e) {
               ` : ''}
               ${mainHtml}
             </main>
+
+            ${useMobileBottomBar ? `
+              <!-- Compact Fixed Bottom Icon Bar on Mobile (Faculty & Student) -->
+              <nav aria-label="Mobile Quick Navigation"
+                class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-stone-200 px-1.5 py-1.5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]">
+                <div class="grid ${role === 'faculty' ? 'grid-cols-5' : 'grid-cols-3'} gap-1 max-w-lg mx-auto">
+                  ${navItems.map(item => {
+          const active = state.activeTab === item.id;
+          return `
+                      <button type="button" onclick="window.switchTab('${item.id}')"
+                        class="flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[10px] font-medium leading-tight transition ${active
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'text-slate-600 hover:bg-stone-100 hover:text-slate-900'}">
+                        <i data-lucide="${item.icon}" aria-hidden="true" class="w-4 h-4 shrink-0"></i>
+                        <span class="truncate max-w-full">${esc(item.mobileLabel || item.label)}</span>
+                      </button>
+                    `;
+        }).join('')}
+                </div>
+              </nav>
+            ` : ''}
           </div>
         </div>
       `;
@@ -6338,9 +6382,6 @@ function doGet(e) {
         render();
         if (window.EduPulseAnalytics) {
           window.EduPulseAnalytics.track('tab_view', { tab: tabId });
-        }
-        if ((state.session?.role === 'student' || (state.session?.role === 'faculty' && !state.settings.pendingSync)) && isAppsScriptConfigured() && state.session?.token && !state.syncing) {
-          pullFromAppsScript(true).then(pulled => { if (pulled) render(); });
         }
       };
 
@@ -6818,7 +6859,7 @@ function doGet(e) {
         if (!state.assistant.open) {
           root.innerHTML = `
             <button type="button" onclick="window.toggleAssistant(true)" aria-label="Open Smart ERP Assistant"
-              class="fixed bottom-5 right-5 z-[75] inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-lg border border-slate-700 transition">
+              class="fixed ${isFaculty ? 'bottom-20 lg:bottom-5' : 'bottom-5'} right-4 lg:right-5 z-[75] inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-lg border border-slate-700 transition">
               <i data-lucide="sparkles" aria-hidden="true" class="w-4 h-4 text-amber-300"></i>
               <span>ERP Assistant</span>
             </button>
@@ -6931,7 +6972,7 @@ function doGet(e) {
 
         root.innerHTML = `
           <section role="dialog" aria-label="Smart ERP Assistant"
-            class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-[400px] max-h-[78vh] z-[80] bg-white border border-stone-300 rounded-2xl shadow-2xl flex flex-col overflow-hidden fade-in">
+            class="fixed ${isFaculty ? 'bottom-20 lg:bottom-4' : 'bottom-4'} right-4 left-4 sm:left-auto sm:w-[400px] max-h-[75vh] z-[80] bg-white border border-stone-300 rounded-2xl shadow-2xl flex flex-col overflow-hidden fade-in">
             <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
               <div class="flex items-center gap-2 min-w-0">
                 <i data-lucide="sparkles" aria-hidden="true" class="w-4 h-4 text-amber-300 shrink-0"></i>
@@ -7153,21 +7194,8 @@ function doGet(e) {
       };
 
       // =========================================================================
-      // 15. INITIALIZATION & PAGE-LOAD GET SYNC
+      // 15. INITIALIZATION & PAGE-LOAD SYNC (Calm & Glitch-Free)
       // =========================================================================
-      let autoSyncTimerId = null;
-
-      async function runBackgroundAutoSync() {
-        if (!isAppsScriptConfigured() || !state.session?.token || state.syncing) return;
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-        if (state.settings.pendingSync && state.session.role !== 'student') {
-          await pushToAppsScript(true);
-          return;
-        }
-        const pulled = await pullFromAppsScript(true);
-        if (pulled) render(true);
-      }
-
       async function init() {
         try {
           loadState();
@@ -7175,14 +7203,12 @@ function doGet(e) {
           renderCookieConsentBanner(false);
           EduPulseAnalytics.initIfConsented();
           if (isAppsScriptConfigured() && state.session?.token) {
-            await runBackgroundAutoSync();
-          }
-          if (!autoSyncTimerId) {
-            autoSyncTimerId = setInterval(() => {
-              if (document.visibilityState === 'visible') {
-                runBackgroundAutoSync();
-              }
-            }, 60000);
+            if (state.settings.pendingSync && state.session.role !== 'student') {
+              await pushToAppsScript(true);
+            } else {
+              const changed = await pullFromAppsScript(true);
+              if (changed) render(true);
+            }
           }
         } catch (err) {
           const app = document.getElementById('app');
@@ -7200,12 +7226,8 @@ function doGet(e) {
       }
 
       window.addEventListener('online', () => {
-        runBackgroundAutoSync();
-      });
-
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          runBackgroundAutoSync();
+        if (isAppsScriptConfigured() && state.session?.token && state.settings.pendingSync && state.session.role !== 'student') {
+          pushToAppsScript(true);
         }
       });
 
