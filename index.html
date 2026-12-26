@@ -724,7 +724,9 @@
 
       function getAvailableWeeks() {
         const set = new Set();
+        const isFaculty = state.session?.role === 'faculty';
         state.timetable.forEach(l => {
+          if (isFaculty && !isLectureOwnedByCurrentFaculty(l)) return;
           if (l.date) set.add(getWeekStartDate(l.date));
         });
         return Array.from(set).filter(w => w !== 'Unknown').sort((a, b) => safeCmp(b, a));
@@ -732,7 +734,9 @@
 
       function getAvailableSubjects(yearFilter = 'All', deptFilter = 'All') {
         const set = new Set();
+        const isFaculty = state.session?.role === 'faculty';
         state.timetable.forEach(l => {
+          if (isFaculty && !isLectureOwnedByCurrentFaculty(l)) return;
           if (yearFilter !== 'All' && l.year !== yearFilter && l.year !== 'All Years') return;
           if (deptFilter !== 'All' && l.department !== deptFilter) return;
           if (l.subject) set.add(l.subject);
@@ -1263,7 +1267,7 @@
                 saveCollection('session');
               }
             }
-            const hasAnyRemoteData = (data.students && data.students.length > 0) || (data.timetable && data.timetable.length > 0) || (data.attendance && data.attendance.length > 0);
+            const hasAnyRemoteData = (data.students && data.students.length > 0) || (data.timetable && data.timetable.length > 0) || (data.attendance && data.attendance.length > 0) || (Array.isArray(data.faculty) && data.faculty.length > 0);
             if (Array.isArray(data.timetable) && (data.timetable.length > 0 || hasAnyRemoteData)) {
               const facByName = new Map(state.faculty.map(f => [String(f.name || '').trim().toLowerCase(), f]));
               state.timetable = data.timetable.map(l => {
@@ -2600,7 +2604,7 @@ function doGet(e) {
       };
     });
     var auditLogs = [];
-    if (session.role === 'admin' || session.role === 'faculty') {
+    if (session.role === 'admin') {
       auditLogs = readSheetObjects(ss, 'AuditLog', function(r) {
         return { id: r[0], timestamp: r[1], actorRole: r[2], actorName: r[3], action: r[4], targetId: r[5], summary: r[6] };
       });
@@ -3174,10 +3178,12 @@ function doGet(e) {
         const catCanvas = document.getElementById('chart-defaulter-categories');
         const subjCanvas = document.getElementById('chart-subject-attendance');
 
+        const isFaculty = state.session?.role === 'faculty';
+
         if (catCanvas) {
           const counts = { regular: 0, low: 0, high: 0, critical: 0 };
           state.students.forEach(s => {
-            const m = computeStudentMetrics(s);
+            const m = computeStudentMetrics(s, { facultyOnly: isFaculty });
             if (counts[m.category.key] !== undefined) counts[m.category.key]++;
           });
 
@@ -3209,6 +3215,7 @@ function doGet(e) {
           state.attendance.forEach(a => {
             const lec = lecMap.get(a.lectureId);
             if (!lec) return;
+            if (isFaculty && !isLectureOwnedByCurrentFaculty(lec)) return;
             if (!subjAgg[lec.subject]) subjAgg[lec.subject] = { p: 0, t: 0 };
             subjAgg[lec.subject].t++;
             if (a.status === 'Present') subjAgg[lec.subject].p++;
@@ -4692,10 +4699,10 @@ function doGet(e) {
         ];
       }
 
-      function renderDefaulterSummaryCards(studentSubset) {
+      function renderDefaulterSummaryCards(studentSubset, facultyOnly = false) {
         const counts = { regular: 0, low: 0, high: 0, critical: 0 };
         studentSubset.forEach(s => {
-          const m = computeStudentMetrics(s);
+          const m = computeStudentMetrics(s, { facultyOnly });
           if (counts[m.category.key] !== undefined) counts[m.category.key]++;
         });
 
@@ -4735,7 +4742,7 @@ function doGet(e) {
         const totalStudents = state.students.length;
         const totalLectures = visibleTimetable.length;
         const recordedCount = Array.from(recordedIds).filter(id => visibleIds.has(id)).length;
-        const metricsAll = state.students.map(s => computeStudentMetrics(s));
+        const metricsAll = state.students.map(s => computeStudentMetrics(s, { facultyOnly: isFaculty }));
         const avgPct = metricsAll.length
           ? Math.round((metricsAll.reduce((acc, m) => acc + m.percentage, 0) / metricsAll.length) * 10) / 10
           : 0;
@@ -4803,7 +4810,7 @@ function doGet(e) {
 
             <div class="bg-white border border-stone-200 rounded-xl p-4">
               <div class="flex items-center justify-between text-slate-500 text-xs font-medium">
-                <span>Campus Average Attendance</span>
+                <span>${isFaculty ? 'My Subjects Avg Attendance' : 'Campus Average Attendance'}</span>
                 <i data-lucide="bar-chart-3" class="w-4 h-4 text-slate-600"></i>
               </div>
               <div class="text-2xl font-bold text-slate-900 mt-2">${avgPct}%</div>
@@ -4820,18 +4827,18 @@ function doGet(e) {
             </div>
           </div>
 
-          ${renderDefaulterSummaryCards(state.students)}
+          ${renderDefaulterSummaryCards(state.students, isFaculty)}
 
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div class="bg-white border border-stone-200 rounded-xl p-5">
               <h3 class="text-sm font-semibold text-slate-900">Defaulter Category Distribution</h3>
-              <p class="text-xs text-slate-500 mb-4">Breakdown across 0–25%, &gt;25–50%, &gt;50–75%, and &gt;75–100%</p>
+              <p class="text-xs text-slate-500 mb-4">${isFaculty ? 'Across your assigned lectures only' : 'Breakdown across 0–25%, &gt;25–50%, &gt;50–75%, and &gt;75–100%'}</p>
               <div class="h-64"><canvas id="chart-defaulter-categories"></canvas></div>
             </div>
 
             <div class="bg-white border border-stone-200 rounded-xl p-5">
               <h3 class="text-sm font-semibold text-slate-900">Subject-Wise Average Attendance</h3>
-              <p class="text-xs text-slate-500 mb-4">Aggregated across recorded BSc IT lectures</p>
+              <p class="text-xs text-slate-500 mb-4">${isFaculty ? 'Showing only your assigned subjects' : 'Aggregated across recorded BSc IT lectures'}</p>
               <div class="h-64"><canvas id="chart-subject-attendance"></canvas></div>
             </div>
           </div>
@@ -4839,8 +4846,8 @@ function doGet(e) {
           <div class="bg-white border border-stone-200 rounded-xl overflow-hidden">
             <div class="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
               <div>
-                <h3 class="text-sm font-semibold text-slate-900">${isFaculty ? 'My Scheduled Lectures' : 'Recent &amp; Scheduled Lectures'}</h3>
-                <p class="text-xs text-slate-500">${isFaculty ? `Showing only lectures assigned to ${esc(state.session?.name || 'you')} (scheduled by Admin)` : 'Admin-scheduled lectures synced across Faculty &amp; Student portals'}</p>
+                <h3 class="text-sm font-semibold text-slate-900">${isFaculty ? 'My Scheduled Lectures &amp; Rooms' : 'Recent &amp; Scheduled Lectures'}</h3>
+                <p class="text-xs text-slate-500">${isFaculty ? `Showing ONLY lectures assigned to ${esc(state.session?.name || 'you')} (${esc(state.session?.userId || '')})` : 'Admin-scheduled lectures synced across Faculty &amp; Student portals'}</p>
               </div>
               <button onclick="window.switchTab('timetable')" class="text-xs font-semibold text-slate-800 hover:underline">${isFaculty ? 'View My Timetable' : 'Manage Timetable'} &rarr;</button>
             </div>
@@ -4857,7 +4864,7 @@ function doGet(e) {
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-stone-200">
-                  ${upcomingLectures.map(l => {
+                  ${upcomingLectures.length ? upcomingLectures.map(l => {
           const isRec = recordedIds.has(l.id);
           return `
                       <tr class="hover:bg-stone-50/70">
@@ -4865,7 +4872,7 @@ function doGet(e) {
                         <td class="px-4 py-2.5 text-slate-600">${esc(l.year)}</td>
                         <td class="px-4 py-2.5 text-slate-600">${esc(l.facultyName)}</td>
                         <td class="px-4 py-2.5 text-slate-600 whitespace-nowrap">${esc(l.date)} • ${esc(l.startTime)}–${esc(l.endTime)} (${l.durationHours}h)</td>
-                        <td class="px-4 py-2.5 text-slate-600">${esc(l.classroom)}</td>
+                        <td class="px-4 py-2.5"><span class="px-2 py-0.5 rounded bg-stone-100 border border-stone-200 font-medium text-slate-800">${esc(l.classroom)}</span></td>
                         <td class="px-4 py-2.5">
                           ${isRec
               ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">Attendance Recorded</span>`
@@ -4877,7 +4884,7 @@ function doGet(e) {
                         </td>
                       </tr>
                     `;
-        }).join('')}
+        }).join('') : `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">${isFaculty ? 'No lectures assigned to you yet. Admin will schedule your lectures & rooms.' : 'No scheduled lectures yet.'}</td></tr>`}
                 </tbody>
               </table>
             </div>
@@ -4887,6 +4894,7 @@ function doGet(e) {
       }
 
       function renderDefaultersTab() {
+        const isFaculty = state.session?.role === 'faculty';
         const weeks = getAvailableWeeks();
         const subjects = getAvailableSubjects(state.filters.defaulterYear, state.filters.defaulterDept);
 
@@ -4903,7 +4911,8 @@ function doGet(e) {
         const computed = filteredStudents.map(s =>
           computeStudentMetrics(s, {
             weekKey: state.filters.defaulterWeek,
-            subjectFilter: state.filters.defaulterSubject
+            subjectFilter: state.filters.defaulterSubject,
+            facultyOnly: isFaculty
           })
         ).filter(m => {
           if (!matchesThresholdFilter(m.percentage, m.total, state.filters.defaulterThreshold)) return false;
@@ -4917,7 +4926,7 @@ function doGet(e) {
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <div>
                 <h2 class="text-base font-semibold text-slate-900">Weekly &amp; Subject-Wise Defaulter Tracker</h2>
-                <p class="text-xs text-slate-500">Showing every student's subject-wise attendance and overall average with threshold filters</p>
+                <p class="text-xs text-slate-500">${isFaculty ? 'Showing student attendance across your assigned lectures & subjects only' : 'Showing every student\'s subject-wise attendance and overall average with threshold filters'}</p>
               </div>
               <button onclick="window.exportDefaultersCSV()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-slate-800 hover:bg-slate-900 text-white rounded-lg self-start">
                 <i data-lucide="download" class="w-3.5 h-3.5"></i> Export Defaulters CSV
@@ -5598,38 +5607,40 @@ function doGet(e) {
             </div>
           </div>
 
-          <!-- Append-Only Change & Security Audit Log -->
-          <div class="bg-white border border-stone-200 rounded-xl overflow-hidden">
-            <div class="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between gap-3">
-              <div>
-                <h3 class="text-sm font-semibold text-slate-900">Change &amp; Security Audit Log</h3>
-                <p class="text-xs text-slate-500">Tracks attendance edits, student/lecture modifications, data deletion requests, and resets.</p>
+          <!-- Append-Only Change & Security Audit Log (Admin Only) -->
+          ${state.session?.role === 'admin' ? `
+            <div class="bg-white border border-stone-200 rounded-xl overflow-hidden">
+              <div class="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between gap-3">
+                <div>
+                  <h3 class="text-sm font-semibold text-slate-900">Change &amp; Security Audit Log</h3>
+                  <p class="text-xs text-slate-500">Tracks attendance edits, student/lecture modifications, data deletion requests, and resets.</p>
+                </div>
+                <span class="text-xs text-slate-500 font-medium">${(state.auditLogs || []).length} events</span>
               </div>
-              <span class="text-xs text-slate-500 font-medium">${(state.auditLogs || []).length} events</span>
-            </div>
-            <div class="overflow-x-auto max-h-64 overflow-y-auto">
-              <table class="w-full text-left text-xs">
-                <thead class="bg-stone-50 text-slate-600 border-b border-stone-200">
-                  <tr>
-                    <th class="px-4 py-2.5 font-semibold">Timestamp</th>
-                    <th class="px-4 py-2.5 font-semibold">Actor</th>
-                    <th class="px-4 py-2.5 font-semibold">Action</th>
-                    <th class="px-4 py-2.5 font-semibold">Summary</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-stone-200">
-                  ${(state.auditLogs || []).length ? (state.auditLogs || []).slice(0, 50).map(a => `
-                    <tr class="hover:bg-stone-50/70">
-                      <td class="px-4 py-2 whitespace-nowrap text-slate-500 font-mono text-[11px]">${esc(String(a.timestamp || '').slice(0, 19).replace('T', ' '))}</td>
-                      <td class="px-4 py-2 text-slate-800 font-medium">${esc(a.actorName)} <span class="text-slate-600">(${esc(a.actorRole)})</span></td>
-                      <td class="px-4 py-2"><span class="px-2 py-0.5 rounded bg-stone-100 border border-stone-200 font-mono text-[11px] text-slate-700">${esc(a.action)}</span></td>
-                      <td class="px-4 py-2 text-slate-600">${esc(a.summary)}</td>
+              <div class="overflow-x-auto max-h-64 overflow-y-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="bg-stone-50 text-slate-600 border-b border-stone-200">
+                    <tr>
+                      <th class="px-4 py-2.5 font-semibold">Timestamp</th>
+                      <th class="px-4 py-2.5 font-semibold">Actor</th>
+                      <th class="px-4 py-2.5 font-semibold">Action</th>
+                      <th class="px-4 py-2.5 font-semibold">Summary</th>
                     </tr>
-                  `).join('') : `<tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">No change events logged yet.</td></tr>`}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody class="divide-y divide-stone-200">
+                    ${(state.auditLogs || []).length ? (state.auditLogs || []).slice(0, 50).map(a => `
+                      <tr class="hover:bg-stone-50/70">
+                        <td class="px-4 py-2 whitespace-nowrap text-slate-500 font-mono text-[11px]">${esc(String(a.timestamp || '').slice(0, 19).replace('T', ' '))}</td>
+                        <td class="px-4 py-2 text-slate-800 font-medium">${esc(a.actorName)} <span class="text-slate-600">(${esc(a.actorRole)})</span></td>
+                        <td class="px-4 py-2"><span class="px-2 py-0.5 rounded bg-stone-100 border border-stone-200 font-mono text-[11px] text-slate-700">${esc(a.action)}</span></td>
+                        <td class="px-4 py-2 text-slate-600">${esc(a.summary)}</td>
+                      </tr>
+                    `).join('') : `<tr><td colspan="4" class="px-4 py-6 text-center text-slate-500">No change events logged yet.</td></tr>`}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          ` : ''}
         </div>
       `;
       }
@@ -5751,7 +5762,7 @@ function doGet(e) {
                         </td>
                       </tr>
                     `;
-            }).join('') : `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">No lectures scheduled for this filter.</td></tr>`}
+            }).join('') : `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">${isFaculty ? 'No lectures assigned to you yet. Ask Admin to schedule lectures under your Faculty ID/Name.' : 'No lectures scheduled for this filter.'}</td></tr>`}
                 </tbody>
               </table>
             </div>
