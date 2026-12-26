@@ -5481,11 +5481,28 @@ function doGet(e) {
           .filter(l => isLectureOwnedByCurrentFaculty(l))
           .filter(l => state.filters.attendanceYear === 'All' || l.year === state.filters.attendanceYear || l.year === 'All Years')
           .sort((a, b) => safeCmp(b.date, a.date) || safeCmp(a.startTime, b.startTime));
-        const selectedLec = sortedLectures.find(l => l.id === state.filters.attendanceLectureId);
+
+        let selectedLec = sortedLectures.find(l => l.id === state.filters.attendanceLectureId);
+        if (!selectedLec && sortedLectures.length) {
+          const pendingSorted = sortedLectures
+            .filter(l => !recordedIds.has(l.id))
+            .sort((a, b) => safeCmp(a.date, b.date) || safeCmp(a.startTime, b.startTime));
+          selectedLec = pendingSorted[0] || sortedLectures[0];
+          state.filters.attendanceLectureId = selectedLec.id;
+          state.filters.attendanceDraft = {};
+          const existing = state.attendance.filter(a => a.lectureId === selectedLec.id);
+          const existingMap = new Map(existing.map(a => [a.studentId, a.status]));
+          state.students
+            .filter(s => s.department === selectedLec.department && (selectedLec.year === 'All Years' || s.year === selectedLec.year))
+            .forEach(s => {
+              state.filters.attendanceDraft[s.id] = existingMap.get(s.id) || 'Present';
+            });
+        }
+
         const isAlreadyRecorded = selectedLec ? recordedIds.has(selectedLec.id) : false;
 
         const formatLectureOption = (l) => {
-          const recTag = recordedIds.has(l.id) ? ' [Attendance Recorded]' : ' [Pending]';
+          const recTag = recordedIds.has(l.id) ? ' [Recorded]' : ' [Pending]';
           return `<option value="${esc(l.id)}" ${state.filters.attendanceLectureId === l.id ? 'selected' : ''}>${esc(l.date)} | ${esc(l.startTime)}–${esc(l.endTime)} | ${esc(l.subject)} (${esc(l.year)}) — ${esc(l.classroom)}${recTag}</option>`;
         };
 
@@ -5520,157 +5537,130 @@ function doGet(e) {
         const absentCount = cohort.length - presentCount;
 
         return `
-        <div class="space-y-5 fade-in">
-          <div class="bg-white border border-stone-200 rounded-xl p-4 sm:p-5">
-            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
-              <div>
-                <h2 class="text-base font-semibold text-slate-900">Mark or Update Lecture Attendance</h2>
-                <p class="text-xs text-slate-500">Showing lectures assigned to <strong>${esc(state.session?.name || '')}</strong> (${esc(state.session?.userId || '')}). Recorded lectures update in-place.</p>
-              </div>
-              <div class="flex flex-wrap items-center gap-2 self-start">
-                <button type="button" onclick="window.manualFullSync()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-300 rounded-lg">
-                  <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Refresh Lectures
-                </button>
-                <div class="inline-flex rounded-lg border border-stone-300 bg-stone-50 p-0.5">
-                  <button onclick="window.setFilter('attendanceMode', 'manual')"
-                    class="px-3 py-1.5 text-xs font-medium rounded-md transition ${state.filters.attendanceMode === 'manual' ? 'bg-slate-800 text-white' : 'text-slate-700 hover:text-slate-900'}">
-                    Manual Name Call
+        <div class="space-y-3.5 sm:space-y-4 fade-in">
+          <!-- 1. TOP PRIORITY: Student Attendance Cards (All Present by Default, Tap to Mark Absent) -->
+          ${selectedLec ? `
+            <div class="bg-white border border-stone-200 rounded-xl overflow-hidden shadow-xs">
+              <div class="p-3 sm:p-4 bg-stone-50 border-b border-stone-200 space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <h2 class="text-sm sm:text-base font-bold text-slate-900 truncate">${esc(selectedLec.subject)}</h2>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${isAlreadyRecorded ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}">
+                        ${isAlreadyRecorded ? 'Recorded' : 'Pending'}
+                      </span>
+                    </div>
+                    <div class="text-[11px] text-slate-600 mt-0.5 truncate">
+                      ${esc(selectedLec.year)} • ${esc(selectedLec.classroom || 'Room TBA')} • ${esc(selectedLec.date)} (${esc(selectedLec.startTime)}–${esc(selectedLec.endTime)})
+                    </div>
+                  </div>
+                  <div class="shrink-0 text-right text-[11px]">
+                    <div><strong class="text-emerald-700">${presentCount}</strong> <span class="text-slate-500">Present</span></div>
+                    <div><strong class="text-red-700">${absentCount}</strong> <span class="text-slate-500">Absent</span></div>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button type="button" onclick="window.markAllAttendance('Present')"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg">
+                    <i data-lucide="check-check" class="w-3.5 h-3.5"></i> All Present
                   </button>
-                  <button onclick="window.setFilter('attendanceMode', 'radar')"
-                    class="px-3 py-1.5 text-xs font-medium rounded-md transition ${state.filters.attendanceMode === 'radar' ? 'bg-slate-800 text-white' : 'text-slate-700 hover:text-slate-900'}">
-                    Radar / Quick Roll Grid
+                  <button type="button" onclick="window.saveAttendanceForLecture()"
+                    class="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-xs">
+                    <i data-lucide="save" class="w-3.5 h-3.5"></i>
+                    ${isAlreadyRecorded ? 'Update Attendance' : 'Submit Attendance'}
                   </button>
                 </div>
               </div>
+
+              <div class="p-3 sm:p-4">
+                ${cohort.length ? `
+                  <div class="text-[11px] text-slate-500 mb-2.5">Sabhi students by default <strong class="text-emerald-700">Present</strong> hain — jisko <strong class="text-red-700">Absent</strong> karna ho us card par tap karke seedha Submit karein.</div>
+                  <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-2.5">
+                    ${cohort.map(s => {
+              const st = state.filters.attendanceDraft[s.id] || 'Present';
+              const isP = st === 'Present';
+              return `
+                        <button type="button" onclick="window.toggleStudentDraft('${esc(s.id)}')"
+                          class="p-2.5 sm:p-3 rounded-xl border text-left transition flex flex-col justify-between gap-1.5 ${isP ? 'bg-emerald-50/70 border-emerald-200 hover:bg-emerald-100/60' : 'bg-red-50 border-red-300 hover:bg-red-100/70'}">
+                          <div class="flex items-center justify-between gap-1 w-full">
+                            <span class="font-mono text-[11px] font-bold text-slate-900 truncate">${esc(s.rollNo)}</span>
+                            <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${isP ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'}">${st}</span>
+                          </div>
+                          <div class="text-xs font-semibold text-slate-900 leading-snug break-words">${esc(s.name)}</div>
+                          <div class="text-[10px] text-slate-500">Div ${esc(s.division)} • ${esc(s.year.replace(' Year', ''))}</div>
+                        </button>
+                      `;
+            }).join('')}
+                  </div>
+                ` : `
+                  <div class="py-8 text-center text-xs text-slate-500">
+                    No students found in ${esc(selectedLec.department)} — ${esc(selectedLec.year)}${state.filters.attendanceDivision !== 'All' ? ' (Div ' + esc(state.filters.attendanceDivision) + ')' : ''}.
+                  </div>
+                `}
+              </div>
+
+              ${cohort.length ? `
+                <div class="px-3.5 sm:px-4 py-3 bg-stone-50 border-t border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div class="text-[11px] text-slate-600">
+                    <strong>${cohort.length}</strong> Students • <strong class="text-emerald-700">${presentCount} Present</strong> • <strong class="text-red-700">${absentCount} Absent</strong>
+                  </div>
+                  <button type="button" onclick="window.saveAttendanceForLecture()"
+                    class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-xs">
+                    <i data-lucide="save" class="w-4 h-4"></i>
+                    ${isAlreadyRecorded ? 'Update Recorded Attendance' : 'Save & Lock Attendance'}
+                  </button>
+                </div>
+              ` : ''}
+            </div>
+          ` : `
+            <div class="bg-white border border-stone-200 rounded-xl p-6 text-center text-slate-500 text-xs sm:text-sm">
+              No lectures assigned to your account (${esc(state.session?.name || 'Faculty')}) yet. Ask Admin to schedule lectures in the Timetable.
+            </div>
+          `}
+
+          <!-- 2. EXCHANGED BELOW: Compact Lecture Selector, Year, Division, Search & Refresh -->
+          <div class="bg-white border border-stone-200 rounded-xl p-3 sm:p-4 space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-semibold text-slate-800">Change Lecture &amp; Cohort Filters</div>
+              <button type="button" onclick="window.manualFullSync()" class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-300 rounded-lg shrink-0">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i> Refresh
+              </button>
             </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-4 gap-3 items-end">
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-2">
+              <div class="col-span-2">
+                <label class="block text-[11px] font-medium text-slate-600 mb-1">Scheduled Lecture</label>
+                <select onchange="window.selectLectureForAttendance(this.value)" class="w-full px-2.5 py-2 text-xs border border-stone-300 rounded-lg bg-white">
+                  <option value="">-- Choose scheduled lecture --</option>
+                  ${lectureOptionsHtml}
+                </select>
+              </div>
+
               <div>
-                <label class="block text-xs font-medium text-slate-700 mb-1">Select Year</label>
-                <select onchange="window.setAttendanceYear(this.value)" class="w-full px-3 py-2.5 text-sm border border-stone-300 rounded-lg bg-white">
+                <label class="block text-[11px] font-medium text-slate-600 mb-1">Year</label>
+                <select onchange="window.setAttendanceYear(this.value)" class="w-full px-2.5 py-2 text-xs border border-stone-300 rounded-lg bg-white">
                   <option value="All" ${state.filters.attendanceYear === 'All' ? 'selected' : ''}>All Years</option>
                   ${YEARS.map(y => `<option value="${esc(y)}" ${state.filters.attendanceYear === y ? 'selected' : ''}>${esc(y)}</option>`).join('')}
                 </select>
               </div>
 
-              <div class="lg:col-span-2">
-                <label class="block text-xs font-medium text-slate-700 mb-1">Select Scheduled Lecture</label>
-                <select onchange="window.selectLectureForAttendance(this.value)" class="w-full px-3 py-2.5 text-sm border border-stone-300 rounded-lg bg-white">
-                  <option value="">-- Choose a ${state.filters.attendanceYear === 'All' ? '' : esc(state.filters.attendanceYear) + ' '}lecture from the timetable --</option>
-                  ${lectureOptionsHtml}
+              <div>
+                <label class="block text-[11px] font-medium text-slate-600 mb-1">Division</label>
+                <select onchange="window.setFilter('attendanceDivision', this.value)" class="w-full px-2.5 py-2 text-xs border border-stone-300 rounded-lg bg-white">
+                  <option value="All" ${state.filters.attendanceDivision === 'All' ? 'selected' : ''}>All Div</option>
+                  <option value="A" ${state.filters.attendanceDivision === 'A' ? 'selected' : ''}>Div A</option>
+                  <option value="B" ${state.filters.attendanceDivision === 'B' ? 'selected' : ''}>Div B</option>
+                  <option value="C" ${state.filters.attendanceDivision === 'C' ? 'selected' : ''}>Div C</option>
                 </select>
               </div>
+            </div>
 
-              ${selectedLec ? `
-                <div class="flex items-center justify-between sm:justify-end gap-2">
-                  ${isAlreadyRecorded
-              ? `<span class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"><i data-lucide="lock" class="w-3.5 h-3.5"></i> Attendance Recorded (Edit Mode)</span>`
-              : `<span class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200"><i data-lucide="clock" class="w-3.5 h-3.5"></i> Ready to Mark</span>`
-            }
-                </div>
-              ` : ''}
+            <div>
+              <input type="text" value="${esc(state.filters.attendanceSearch)}" oninput="window.setFilter('attendanceSearch', this.value, true)"
+                placeholder="Search student name or Roll No..." class="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white" />
             </div>
           </div>
-
-          ${selectedLec ? `
-            <div class="bg-white border border-stone-200 rounded-xl overflow-hidden">
-              <div class="px-5 py-3.5 bg-stone-50 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div class="flex flex-wrap items-center gap-2">
-                  <input type="text" value="${esc(state.filters.attendanceSearch)}" oninput="window.setFilter('attendanceSearch', this.value, true)"
-                    placeholder="Search student name or Roll No..." class="px-3 py-1.5 text-xs border border-stone-300 rounded-lg bg-white w-full sm:w-52" />
-                  <select onchange="window.setFilter('attendanceDivision', this.value)" class="px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white">
-                    <option value="All" ${state.filters.attendanceDivision === 'All' ? 'selected' : ''}>All Divisions</option>
-                    <option value="A" ${state.filters.attendanceDivision === 'A' ? 'selected' : ''}>Division A</option>
-                    <option value="B" ${state.filters.attendanceDivision === 'B' ? 'selected' : ''}>Division B</option>
-                    <option value="C" ${state.filters.attendanceDivision === 'C' ? 'selected' : ''}>Division C</option>
-                  </select>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-xs text-slate-600 mr-1">Present: <strong class="text-emerald-700">${presentCount}</strong> • Absent: <strong class="text-red-700">${absentCount}</strong></span>
-                  <button onclick="window.markAllAttendance('Present')" class="px-3 py-1.5 text-xs font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg">All Present</button>
-                  <button onclick="window.markAllAttendance('Absent')" class="px-3 py-1.5 text-xs font-medium bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg">All Absent</button>
-                </div>
-              </div>
-
-              ${state.filters.attendanceMode === 'radar' ? `
-                <div class="p-4 border-b border-stone-200 bg-stone-50/50 space-y-3">
-                  <div class="flex flex-col sm:flex-row gap-2">
-                    <input id="radar-roll-input" type="text" placeholder="Quick Roll Check-In: enter Roll Nos (e.g. BSIT101 BSIT102)..."
-                      class="flex-1 px-3 py-2 text-xs border border-stone-300 rounded-lg bg-white" />
-                    <button onclick="window.applyRadarQuickRollInput()" class="px-4 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">Mark Entered Present</button>
-                  </div>
-                  <p class="text-[11px] text-slate-500">Tap any Roll No. tile below to toggle Present/Absent (browser-only Radar Grid mode; no Bluetooth/GPS hardware required).</p>
-                  <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5 pt-1">
-                    ${cohort.map(s => {
-              const st = state.filters.attendanceDraft[s.id] || 'Present';
-              const isP = st === 'Present';
-              return `
-                        <button onclick="window.toggleStudentDraft('${esc(s.id)}')"
-                          class="p-3 rounded-xl border text-left transition ${isP ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-red-50 border-red-300 text-red-900'}">
-                          <div class="flex items-center justify-between">
-                            <span class="font-mono text-xs font-bold">${esc(s.rollNo)}</span>
-                            <span class="w-2.5 h-2.5 rounded-full ${isP ? 'bg-emerald-600' : 'bg-red-600'}"></span>
-                          </div>
-                          <div class="text-xs font-medium truncate mt-1">${esc(s.name)}</div>
-                          <div class="text-[10px] uppercase font-semibold mt-0.5">${st}</div>
-                        </button>
-                      `;
-            }).join('')}
-                  </div>
-                </div>
-              ` : `
-                <div class="overflow-x-auto">
-                  <table class="w-full text-left text-xs">
-                    <thead class="bg-stone-50 text-slate-600 border-b border-stone-200">
-                      <tr>
-                        <th class="px-4 py-2.5 font-semibold">Roll No</th>
-                        <th class="px-4 py-2.5 font-semibold">Student Name</th>
-                        <th class="px-4 py-2.5 font-semibold">Division</th>
-                        <th class="px-4 py-2.5 font-semibold text-right">Attendance Status</th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y divide-stone-200">
-                      ${cohort.length ? cohort.map(s => {
-              const st = state.filters.attendanceDraft[s.id] || 'Present';
-              return `
-                          <tr class="hover:bg-stone-50/70">
-                            <td class="px-4 py-2.5 font-mono font-semibold text-slate-800">${esc(s.rollNo)}</td>
-                            <td class="px-4 py-2.5 font-medium text-slate-900">${esc(s.name)}</td>
-                            <td class="px-4 py-2.5 text-slate-600">Div ${esc(s.division)}</td>
-                            <td class="px-4 py-2.5 text-right space-x-1.5">
-                              <button onclick="window.setStudentDraft('${esc(s.id)}', 'Present')"
-                                class="px-3 py-1 rounded-md text-xs font-semibold border transition ${st === 'Present' ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-stone-300 hover:bg-stone-100'}">
-                                Present
-                              </button>
-                              <button onclick="window.setStudentDraft('${esc(s.id)}', 'Absent')"
-                                class="px-3 py-1 rounded-md text-xs font-semibold border transition ${st === 'Absent' ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-600 border-stone-300 hover:bg-stone-100'}">
-                                Absent
-                              </button>
-                            </td>
-                          </tr>
-                        `;
-            }).join('') : `<tr><td colspan="4" class="px-4 py-8 text-center text-slate-500">No students found in ${esc(selectedLec.department)} — ${esc(selectedLec.year)}.</td></tr>`}
-                    </tbody>
-                  </table>
-                </div>
-              `}
-
-              <div class="px-5 py-4 bg-stone-50 border-t border-stone-200 flex items-center justify-between">
-                <div class="text-xs text-slate-500">
-                  Cohort: <strong>${esc(selectedLec.department)} — ${esc(selectedLec.year)}</strong>
-                </div>
-                <button onclick="window.saveAttendanceForLecture()" class="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg shadow-xs">
-                  <i data-lucide="save" class="w-4 h-4"></i>
-                  ${isAlreadyRecorded ? 'Update Recorded Attendance' : 'Save & Lock Attendance'}
-                </button>
-              </div>
-            </div>
-          ` : `
-            <div class="bg-white border border-stone-200 rounded-xl p-10 text-center text-slate-500 text-sm">
-              Select a scheduled lecture above to begin taking attendance.
-            </div>
-          `}
         </div>
       `;
       }
