@@ -121,7 +121,7 @@
       }
     }
 
-    /* Global Light Grey & Off-White Portal Theme */
+    /* Global Pure Neutral Light Grey & Warm Off-White Theme (Zero Blue Hues) */
     html.light-grey {
       color-scheme: light;
     }
@@ -129,28 +129,35 @@
     html.light-grey body,
     html.light-grey body.bg-stone-100,
     html.light-grey .min-h-screen.bg-stone-100 {
-      background-color: #e5e8ed;
-      color: #1e293b;
+      background-color: #e6e6e4;
+      color: #262626;
     }
 
     html.light-grey ::-webkit-scrollbar-track {
-      background: #e5e8ed;
+      background: #e6e6e4;
     }
 
     html.light-grey ::-webkit-scrollbar-thumb {
-      background: #cbd5e1;
+      background: #bdbdba;
     }
 
     html.light-grey ::-webkit-scrollbar-thumb:hover {
-      background: #94a3b8;
+      background: #8f8f8c;
     }
 
     html.light-grey input:not([type="checkbox"]):not([type="radio"]),
     html.light-grey select,
     html.light-grey textarea {
-      background-color: #fcfcfd;
-      color: #0f172a;
-      border-color: #cbd5e1;
+      background-color: #fcfcfa;
+      color: #171717;
+      border-color: #c9c9c6;
+    }
+
+    html.light-grey input:-webkit-autofill,
+    html.light-grey input:-webkit-autofill:hover,
+    html.light-grey input:-webkit-autofill:focus {
+      -webkit-box-shadow: 0 0 0 1000px #fcfcfa inset;
+      -webkit-text-fill-color: #171717;
     }
 
     /* Warm Off-White Cards, Modals & Sticky Bars */
@@ -159,7 +166,7 @@
     }
 
     html.light-grey .bg-white\/95 {
-      background-color: rgba(250, 250, 248, 0.94);
+      background-color: rgba(250, 250, 248, 0.95);
     }
 
     html.light-grey .bg-white\/85 {
@@ -170,78 +177,127 @@
       background-color: rgba(250, 250, 248, 0.82);
     }
 
-    /* Light Grey-White Nested Surfaces & Pills */
+    /* Soft Light Grey Nested Surfaces & Pills */
     html.light-grey .bg-stone-50 {
-      background-color: #f1f3f6;
+      background-color: #f1f1ef;
     }
 
     html.light-grey .bg-stone-50\/70 {
-      background-color: rgba(241, 243, 246, 0.75);
+      background-color: rgba(241, 241, 239, 0.75);
     }
 
     html.light-grey .bg-stone-50\/50 {
-      background-color: rgba(241, 243, 246, 0.55);
+      background-color: rgba(241, 241, 239, 0.55);
     }
 
     html.light-grey .bg-stone-100 {
-      background-color: #e6e9ef;
+      background-color: #e7e7e4;
     }
 
     html.light-grey .bg-stone-200 {
-      background-color: #dce1e8;
+      background-color: #dcdcd9;
     }
 
     html.light-grey .border-stone-100,
     html.light-grey .divide-stone-100 > :not([hidden]) ~ :not([hidden]) {
-      border-color: #e5e9ef;
+      border-color: #e6e6e3;
     }
 
     html.light-grey .border-stone-200,
     html.light-grey .border-stone-200\/80,
     html.light-grey .divide-stone-200 > :not([hidden]) ~ :not([hidden]) {
-      border-color: #d5dbe3;
+      border-color: #d6d6d3;
     }
 
     html.light-grey .border-stone-300,
     html.light-grey .border-stone-300\/80 {
-      border-color: #cbd5e1;
+      border-color: #c7c7c4;
     }
 
-    /* Login Card Top Banner in Soft Light Grey */
+    /* Neutral Grey Text Hierarchy (Removes Tailwind Slate Blue-Grey) */
+    html.light-grey .text-slate-900 {
+      color: #171717;
+    }
+
+    html.light-grey .text-slate-800 {
+      color: #262626;
+    }
+
+    html.light-grey .text-slate-700 {
+      color: #404040;
+    }
+
+    html.light-grey .text-slate-600 {
+      color: #525252;
+    }
+
+    html.light-grey .text-slate-500 {
+      color: #6b6b6b;
+    }
+
+    html.light-grey .text-slate-400 {
+      color: #8a8a8a;
+    }
+
+    html.light-grey .hover\:text-slate-900:hover {
+      color: #171717;
+    }
+
+    html.light-grey .hover\:bg-stone-50:hover,
+    html.light-grey .hover\:bg-stone-50\/70:hover {
+      background-color: #eeeeec;
+    }
+
+    html.light-grey .hover\:bg-stone-100:hover,
+    html.light-grey .hover\:bg-slate-100:hover {
+      background-color: #e3e3e0;
+    }
+
+    html.light-grey .hover\:bg-stone-200:hover,
+    html.light-grey .hover\:bg-stone-200\/60:hover {
+      background-color: #d6d6d3;
+    }
+
+    html.light-grey .focus\:ring-slate-800:focus,
+    html.light-grey .focus\:ring-slate-900:focus {
+      --tw-ring-color: #737373;
+    }
+
+    /* Login Card Top Banner in Pure Light Grey */
     html.light-grey main > div.bg-slate-900 {
-      background-color: #e9edf3;
-      color: #0f172a;
-      border-color: #d4dae3;
+      background-color: #eaeae7;
+      color: #171717;
+      border-color: #d4d4d1;
     }
 
     html.light-grey main > div.bg-slate-900 .text-slate-200 {
-      color: #475569;
+      color: #525252;
     }
 
     /* Desktop Sidebar in Light Grey with Off-White Active Pill */
     html.light-grey aside.bg-slate-900 {
-      background-color: #e4e8ee;
-      color: #1e293b;
-      border-right: 1px solid #cbd5e1;
+      background-color: #eaeae7;
+      color: #262626;
+      border-right: 1px solid #d4d4d1;
     }
 
     html.light-grey aside .border-slate-800,
     html.light-grey aside .border-slate-700 {
-      border-color: #cbd5e1;
+      border-color: #d4d4d1;
     }
 
     html.light-grey aside .text-white,
     html.light-grey aside .text-stone-100 {
-      color: #0f172a;
+      color: #171717;
     }
 
     html.light-grey aside .text-slate-200,
     html.light-grey aside .text-slate-300 {
-      color: #475569;
+      color: #525252;
     }
 
     html.light-grey aside .hover\:text-white:hover {
-      color: #0f172a;
+      color: #171717;
     }
 
     html.light-grey aside .hover\:text-red-300:hover {
@@ -250,26 +306,26 @@
 
     html.light-grey aside nav button.bg-slate-800 {
       background-color: #fafaf8;
-      color: #0f172a;
-      border-color: #cbd5e1;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+      color: #171717;
+      border-color: #c9c9c6;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
     }
 
     html.light-grey aside nav button:not(.bg-slate-800):hover,
     html.light-grey aside .hover\:bg-slate-800\/60:hover {
-      background-color: #d8dee7;
-      color: #0f172a;
+      background-color: #dededb;
+      color: #171717;
     }
 
     html.light-grey aside .bg-slate-950\/40 {
-      background-color: #dce1e8;
+      background-color: #e1e1de;
     }
 
     html.light-grey aside button.bg-slate-800,
     html.light-grey aside .bg-slate-800\/90 {
       background-color: #fafaf8;
-      color: #1e293b;
-      border-color: #cbd5e1;
+      color: #262626;
+      border-color: #c9c9c6;
     }
 
     html.light-grey aside button.bg-slate-800:hover,
@@ -279,25 +335,25 @@
 
     /* Assistant Dialog Top Header in Light Grey */
     html.light-grey #assistant-root section > div.bg-slate-900 {
-      background-color: #e6eaef;
-      color: #0f172a;
-      border-bottom: 1px solid #d1d5db;
+      background-color: #eaeae7;
+      color: #171717;
+      border-bottom: 1px solid #d4d4d1;
     }
 
     html.light-grey #assistant-root section > div.bg-slate-900 .text-slate-300 {
-      color: #475569;
+      color: #525252;
     }
 
     html.light-grey #assistant-root section > div.bg-slate-900 .text-amber-300 {
-      color: #d97706;
+      color: #b45309;
     }
 
     html.light-grey #assistant-root section > div.bg-slate-900 button:hover {
-      background-color: #d7dde6;
-      color: #0f172a;
+      background-color: #dededb;
+      color: #171717;
     }
 
-    /* Refined Charcoal-Slate Action Buttons & Active Badges (Soft, Readable) */
+    /* Pure Neutral Charcoal Action Buttons, Code Preview & Active Pills (Zero Blue) */
     html.light-grey button.bg-slate-800,
     html.light-grey button.bg-slate-900,
     html.light-grey a.bg-slate-800,
@@ -305,9 +361,10 @@
     html.light-grey .role-pill.bg-slate-800,
     html.light-grey #assistant-messages-scroll .bg-slate-800,
     html.light-grey #assistant-messages-scroll span.bg-slate-900,
-    html.light-grey .rounded-full.bg-slate-900 {
-      background-color: #334155;
-      border-color: #334155;
+    html.light-grey .rounded-full.bg-slate-900,
+    html.light-grey #toast-container .bg-slate-900 {
+      background-color: #3d3d3d;
+      border-color: #3d3d3d;
       color: #ffffff;
     }
 
@@ -315,39 +372,50 @@
     html.light-grey button.bg-slate-900:hover,
     html.light-grey a.bg-slate-800:hover,
     html.light-grey a.bg-slate-900:hover,
-    html.light-grey button.rounded-full.bg-slate-900:hover {
-      background-color: #1e293b;
+    html.light-grey button.rounded-full.bg-slate-900:hover,
+    html.light-grey .hover\:bg-slate-800:hover {
+      background-color: #262626;
       color: #ffffff;
     }
 
-    /* Cookie banner keeps crisp contrast */
+    html.light-grey pre.bg-slate-900 {
+      background-color: #2b2b2b;
+      color: #f5f5f4;
+    }
+
+    html.light-grey .bg-slate-900\/50,
+    html.light-grey .bg-slate-900\/40 {
+      background-color: rgba(23, 23, 23, 0.5);
+    }
+
+    /* Cookie banner keeps neutral contrast */
     html.light-grey #cookie-consent-root aside.bg-slate-900 {
-      background-color: #334155;
-      border-color: #475569;
+      background-color: #3d3d3d;
+      border-color: #525252;
     }
 
     html.light-grey #cookie-consent-root aside button.bg-slate-800 {
-      background-color: #475569;
-      border-color: #64748b;
+      background-color: #525252;
+      border-color: #737373;
       color: #ffffff;
     }
 
     html.light-grey #cookie-consent-root aside button.bg-white {
       background-color: #fafaf8;
-      color: #0f172a;
+      color: #171717;
     }
   </style>
 </head>
 
-<body class="bg-stone-100 text-slate-800 antialiased selection:bg-slate-700 selection:text-white overflow-x-hidden">
+<body class="bg-stone-100 text-slate-800 antialiased selection:bg-neutral-700 selection:text-white overflow-x-hidden">
 
   <!-- Root App Container -->
   <div id="app" class="min-h-screen flex flex-col">
     <div
-      style="min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif;color:#334155;background:#e5e8ed;">
+      style="min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif;color:#404040;background:#e6e6e4;">
       <div style="text-align:center;padding:24px;">
-        <div style="font-size:16px;font-weight:700;color:#0f172a;">EduPulse College ERP</div>
-        <div style="font-size:13px;color:#475569;margin-top:6px;">Loading Smart Attendance Portal...</div>
+        <div style="font-size:16px;font-weight:700;color:#171717;">EduPulse College ERP</div>
+        <div style="font-size:13px;color:#525252;margin-top:6px;">Loading Smart Attendance Portal...</div>
       </div>
     </div>
   </div>
@@ -986,7 +1054,7 @@
             label: 'No Lectures',
             short: 'No Data',
             badgeClass: 'bg-stone-100 text-slate-600 border-stone-300',
-            barColor: '#64748b'
+            barColor: '#737373'
           };
         }
         if (pct <= 25) {
@@ -3538,7 +3606,7 @@ function doGet(e) {
               maintainAspectRatio: false,
               cutout: '64%',
               plugins: {
-                legend: { position: 'bottom', labels: { color: '#334155', boxWidth: 12, padding: 14, font: { size: 11 } } }
+                legend: { position: 'bottom', labels: { color: '#262626', boxWidth: 12, padding: 14, font: { size: 11 } } }
               }
             }
           });
@@ -3574,8 +3642,8 @@ function doGet(e) {
               responsive: true,
               maintainAspectRatio: false,
               scales: {
-                y: { beginAtZero: true, max: 100, ticks: { color: '#475569', callback: v => v + '%' }, grid: { color: '#e2e8f0' } },
-                x: { grid: { display: false }, ticks: { color: '#334155', font: { size: 11 } } }
+                y: { beginAtZero: true, max: 100, ticks: { color: '#525252', callback: v => v + '%' }, grid: { color: '#e5e5e3' } },
+                x: { grid: { display: false }, ticks: { color: '#262626', font: { size: 11 } } }
               },
               plugins: {
                 legend: { display: false },
@@ -7798,7 +7866,7 @@ function doGet(e) {
                 <h2 class="text-sm font-bold text-white">Cookies &amp; Privacy Preferences</h2>
                 <p class="text-xs text-slate-200 mt-1 leading-relaxed">
                   EduPulse uses essential storage for secure login sessions and offline portal sync. Optional analytics help us improve portal reliability.
-                  <a href="./privacy.html" class="underline text-sky-300 hover:text-sky-200">Privacy Policy</a>
+                  <a href="./privacy.html" class="underline text-stone-200 hover:text-white font-semibold">Privacy Policy</a>
                 </p>
               </div>
             </div>
@@ -7857,11 +7925,11 @@ function doGet(e) {
           const app = document.getElementById('app');
           if (app) {
             app.innerHTML = `
-              <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#e5e8ed;font-family:system-ui,sans-serif;">
-                <div style="max-width:440px;background:#fafaf8;border:1px solid #d5dbe3;border-radius:12px;padding:20px;">
+              <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#e6e6e4;font-family:system-ui,sans-serif;">
+                <div style="max-width:440px;background:#fafaf8;border:1px solid #d6d6d3;border-radius:12px;padding:20px;">
                   <div style="font-weight:700;color:#b91c1c;font-size:15px;">Startup Error</div>
-                  <p style="font-size:13px;color:#475569;margin:8px 0 14px;">An unexpected startup error occurred while loading local data.</p>
-                  <button onclick="localStorage.clear();location.reload();" style="background:#334155;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;">Reset Local Cache &amp; Reload</button>
+                  <p style="font-size:13px;color:#525252;margin:8px 0 14px;">An unexpected startup error occurred while loading local data.</p>
+                  <button onclick="localStorage.clear();location.reload();" style="background:#3d3d3d;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;">Reset Local Cache &amp; Reload</button>
                 </div>
               </div>`;
           }
