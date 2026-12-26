@@ -1339,9 +1339,13 @@
         if (state.syncing) {
           el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-stone-200 text-slate-700"><span class="w-2 h-2 rounded-full bg-slate-600 animate-pulse"></span>Syncing...</span>`;
         } else if (isAppsScriptConfigured() && state.session?.token) {
-          el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-stone-100 border border-stone-300 text-slate-700" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-slate-800"></span>Sheet Sync On</span>`;
+          if (state.settings.pendingSync && state.session?.role !== 'student') {
+            el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-amber-600"></span>Auto-Sync Queued</span>`;
+          } else {
+            el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-emerald-600"></span>Auto-Sync On (6-Mo)</span>`;
+          }
         } else if (isAppsScriptConfigured()) {
-          el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-amber-600"></span>Local Only (Deploy Code.gs)</span>`;
+          el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800" title="${esc(state.settings.lastSyncStatus)}"><span class="w-2 h-2 rounded-full bg-amber-600"></span>Sign In Once for 6-Mo Sync</span>`;
         } else {
           el.innerHTML = `<span class="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-stone-100 border border-stone-200 text-slate-500">Local Mode</span>`;
         }
@@ -2006,27 +2010,62 @@ function jsonResp(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+var SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 6 months (180 days)
+
+function getTokenStorageKey(token) {
+  return 'TOK_' + sha256HexServer(String(token || '')).slice(0, 24);
+}
+
+function cleanupExpiredTokenKeys(props) {
+  try {
+    var now = Date.now();
+    var allProps = props.getProperties();
+    var active = [];
+    Object.keys(allProps).forEach(function(k) {
+      if (k.indexOf('TOK_') !== 0) return;
+      try {
+        var obj = JSON.parse(allProps[k] || '{}');
+        if (!obj || !obj.role || (obj.exp && now > Number(obj.exp))) {
+          props.deleteProperty(k);
+        } else {
+          active.push({ key: k, exp: Number(obj.exp || 0) });
+        }
+      } catch (_) {
+        props.deleteProperty(k);
+      }
+    });
+    if (active.length > 320) {
+      active.sort(function(a, b) { return a.exp - b.exp; });
+      for (var i = 0; i < active.length - 300; i++) {
+        props.deleteProperty(active[i].key);
+      }
+    }
+  } catch (_) { }
+}
+
 function saveSessionToken(token, sessionObj) {
   if (!token || !sessionObj) return;
   var t = String(token);
+  var now = Date.now();
+  var payloadObj = {
+    role: sessionObj.role,
+    userId: sessionObj.userId || '',
+    rollNo: sessionObj.rollNo || '',
+    name: sessionObj.name || '',
+    email: sessionObj.email || '',
+    department: sessionObj.department || '',
+    year: sessionObj.year || '',
+    division: sessionObj.division || '',
+    subjects: Array.isArray(sessionObj.subjects) ? sessionObj.subjects : [],
+    exp: now + SESSION_TTL_MS
+  };
   try {
-    CacheService.getScriptCache().put('sess_' + t, JSON.stringify(sessionObj), 21600);
+    CacheService.getScriptCache().put('sess_' + t, JSON.stringify(payloadObj), 21600);
   } catch (_) { }
   try {
     var props = PropertiesService.getScriptProperties();
-    if (sessionObj.role === 'admin' || sessionObj.role === 'faculty') {
-      var staffMap = JSON.parse(props.getProperty('SESS_STAFF_V1') || '{}');
-      var sKeys = Object.keys(staffMap);
-      if (sKeys.length >= 10) delete staffMap[sKeys[0]];
-      staffMap[t] = sessionObj;
-      props.setProperty('SESS_STAFF_V1', JSON.stringify(staffMap));
-      return;
-    }
-    var map = JSON.parse(props.getProperty('SESS_STORE_V1') || '{}');
-    var keys = Object.keys(map);
-    if (keys.length >= 20) delete map[keys[0]];
-    map[t] = sessionObj;
-    props.setProperty('SESS_STORE_V1', JSON.stringify(map));
+    props.setProperty(getTokenStorageKey(t), JSON.stringify(payloadObj));
+    cleanupExpiredTokenKeys(props);
   } catch (_) { }
 }
 
@@ -2036,6 +2075,7 @@ function removeSessionToken(token) {
   try { CacheService.getScriptCache().remove('sess_' + t); } catch (_) { }
   try {
     var props = PropertiesService.getScriptProperties();
+    props.deleteProperty(getTokenStorageKey(t));
     var staffMap = JSON.parse(props.getProperty('SESS_STAFF_V1') || '{}');
     if (staffMap[t]) {
       delete staffMap[t];
@@ -2052,22 +2092,47 @@ function removeSessionToken(token) {
 function getSessionByToken(token) {
   if (!token) return null;
   var t = String(token);
+  var now = Date.now();
   try {
     var raw = CacheService.getScriptCache().get('sess_' + t);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      var cached = JSON.parse(raw);
+      if (cached && cached.role && (!cached.exp || Number(cached.exp) > now)) {
+        return cached;
+      }
+    }
   } catch (_) { }
   try {
     var props = PropertiesService.getScriptProperties();
+    var tokKey = getTokenStorageKey(t);
+    var tokRaw = props.getProperty(tokKey);
+    if (tokRaw) {
+      var tokObj = JSON.parse(tokRaw);
+      if (tokObj && tokObj.role) {
+        if (tokObj.exp && now > Number(tokObj.exp)) {
+          props.deleteProperty(tokKey);
+          return null;
+        }
+        // Slide expiration back to full 6 months if >30 days elapsed since last activity
+        if (!tokObj.exp || (Number(tokObj.exp) - now) < (150 * 24 * 60 * 60 * 1000)) {
+          tokObj.exp = now + SESSION_TTL_MS;
+          try { props.setProperty(tokKey, JSON.stringify(tokObj)); } catch (_) { }
+        }
+        try { CacheService.getScriptCache().put('sess_' + t, JSON.stringify(tokObj), 21600); } catch (_) { }
+        return tokObj;
+      }
+    }
+    // Legacy fallback for existing active tokens before upgrade
     var staffMap = JSON.parse(props.getProperty('SESS_STAFF_V1') || '{}');
     if (staffMap[t] && staffMap[t].role) {
-      try { CacheService.getScriptCache().put('sess_' + t, JSON.stringify(staffMap[t]), 21600); } catch (_) { }
+      saveSessionToken(t, staffMap[t]);
       return staffMap[t];
     }
     var map = JSON.parse(props.getProperty('SESS_STORE_V1') || '{}');
     var entry = map[t];
     var sess = entry && entry.s ? entry.s : entry;
     if (sess && sess.role) {
-      try { CacheService.getScriptCache().put('sess_' + t, JSON.stringify(sess), 21600); } catch (_) { }
+      saveSessionToken(t, sess);
       return sess;
     }
   } catch (_) { }
@@ -6396,6 +6461,10 @@ function doGet(e) {
           showToast('Configure your Apps Script Web App URL in the Google Sheets & CSV tab first.', 'warning');
           return;
         }
+        if (!state.session?.token) {
+          showToast('Sign Out and Sign In once so 6-month automatic sync stays active.', 'warning');
+          return;
+        }
         const pushed = await pushToAppsScript(false);
         if (pushed) {
           await pullFromAppsScript(true);
@@ -6718,14 +6787,9 @@ function doGet(e) {
       }
 
       const ASSISTANT_QUICK_CHIPS = [
-        'Aaj ka status',
-        '75% se kam wale bachche',
-        'Below 50%',
-        'Critical defaulters',
-        'Defaulter sheet bana ke do',
-        'Export full Excel',
-        'Attendance CSV',
-        'Timetable CSV'
+        'Today Status',
+        'Below 75%',
+        'Defaulter CSV'
       ];
 
       function renderAssistantWidget() {
@@ -6849,27 +6913,20 @@ function doGet(e) {
             </div>
           `;
         }).join('') : `
-          <div class="bg-white border border-stone-200 rounded-xl p-3.5 text-xs text-slate-600 space-y-2">
-            <div class="font-semibold text-slate-900">Instant Offline ERP Assistant</div>
-            <p>Ask in Hindi, Hinglish, or English using live portal data (no external API or keys required):</p>
-            <ul class="list-disc list-inside space-y-1 text-[11px] text-slate-600">
-              <li><em>"75% se kam wale bachche"</em> or <em>"Below 60% SY"</em></li>
-              <li><em>"Critical defaulters"</em> or <em>"High defaulters"</em></li>
-              <li><em>"Aaj ka status"</em> / <em>"Today's summary"</em></li>
-              <li><em>"Defaulter sheet bana ke do"</em> / <em>"Export full Excel"</em></li>
-            </ul>
+          <div class="text-center text-xs text-slate-500 py-8 px-3">
+            Type any attendance query or export command below.
           </div>
         `;
 
         root.innerHTML = `
           <section role="dialog" aria-label="Smart ERP Assistant"
-            class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-[440px] max-h-[82vh] z-[80] bg-white border border-stone-300 rounded-2xl shadow-2xl flex flex-col overflow-hidden fade-in">
+            class="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-[400px] max-h-[78vh] z-[80] bg-white border border-stone-300 rounded-2xl shadow-2xl flex flex-col overflow-hidden fade-in">
             <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
               <div class="flex items-center gap-2 min-w-0">
                 <i data-lucide="sparkles" aria-hidden="true" class="w-4 h-4 text-amber-300 shrink-0"></i>
                 <div class="min-w-0">
-                  <div class="text-xs sm:text-sm font-bold truncate">Smart ERP Assistant</div>
-                  <div class="text-[10px] text-slate-300 truncate">${isFaculty ? 'Offline Engine • Faculty Lecture Scope' : 'Offline Engine • Full Admin Scope'}</div>
+                  <div class="text-xs sm:text-sm font-bold truncate">ERP Assistant</div>
+                  <div class="text-[10px] text-slate-300 truncate">${isFaculty ? 'Faculty Scope' : 'Admin Portal'}</div>
                 </div>
               </div>
               <div class="flex items-center gap-1 shrink-0">
@@ -7087,6 +7144,19 @@ function doGet(e) {
       // =========================================================================
       // 15. INITIALIZATION & PAGE-LOAD GET SYNC
       // =========================================================================
+      let autoSyncTimerId = null;
+
+      async function runBackgroundAutoSync() {
+        if (!isAppsScriptConfigured() || !state.session?.token || state.syncing) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        if (state.settings.pendingSync && state.session.role !== 'student') {
+          await pushToAppsScript(true);
+          return;
+        }
+        const pulled = await pullFromAppsScript(true);
+        if (pulled) render(true);
+      }
+
       async function init() {
         try {
           loadState();
@@ -7094,8 +7164,14 @@ function doGet(e) {
           renderCookieConsentBanner(false);
           EduPulseAnalytics.initIfConsented();
           if (isAppsScriptConfigured() && state.session?.token) {
-            const pulled = await pullFromAppsScript(true);
-            if (pulled) render();
+            await runBackgroundAutoSync();
+          }
+          if (!autoSyncTimerId) {
+            autoSyncTimerId = setInterval(() => {
+              if (document.visibilityState === 'visible') {
+                runBackgroundAutoSync();
+              }
+            }, 60000);
           }
         } catch (err) {
           const app = document.getElementById('app');
@@ -7112,15 +7188,13 @@ function doGet(e) {
         }
       }
 
+      window.addEventListener('online', () => {
+        runBackgroundAutoSync();
+      });
+
       document.addEventListener('visibilitychange', () => {
-        if (
-          document.visibilityState === 'visible' &&
-          (state.session?.role === 'student' || (state.session?.role === 'faculty' && !state.settings.pendingSync)) &&
-          isAppsScriptConfigured() &&
-          state.session?.token &&
-          !state.syncing
-        ) {
-          pullFromAppsScript(true).then(pulled => { if (pulled) render(); });
+        if (document.visibilityState === 'visible') {
+          runBackgroundAutoSync();
         }
       });
 
