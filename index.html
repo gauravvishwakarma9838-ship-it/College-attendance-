@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en" class="light-grey">
 
 <head>
   <meta charset="UTF-8" />
@@ -121,367 +121,233 @@
       }
     }
 
-    /* Global Obsidian Dark Theme */
-    html.dark {
-      color-scheme: dark;
+    /* Global Light Grey & Off-White Portal Theme */
+    html.light-grey {
+      color-scheme: light;
     }
 
-    html.dark body,
-    html.dark body.bg-stone-100,
-    html.dark .min-h-screen.bg-stone-100 {
-      background-color: #090d16;
-      color: #e2e8f0;
+    html.light-grey body,
+    html.light-grey body.bg-stone-100,
+    html.light-grey .min-h-screen.bg-stone-100 {
+      background-color: #e5e8ed;
+      color: #1e293b;
     }
 
-    html.dark ::-webkit-scrollbar-track {
-      background: #0b1120;
+    html.light-grey ::-webkit-scrollbar-track {
+      background: #e5e8ed;
     }
 
-    html.dark ::-webkit-scrollbar-thumb {
-      background: #334155;
+    html.light-grey ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
     }
 
-    html.dark ::-webkit-scrollbar-thumb:hover {
-      background: #475569;
+    html.light-grey ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
     }
 
-    html.dark input:not([type="checkbox"]):not([type="radio"]),
-    html.dark select,
-    html.dark textarea {
-      background-color: #0b1120;
-      color: #f1f5f9;
+    html.light-grey input:not([type="checkbox"]):not([type="radio"]),
+    html.light-grey select,
+    html.light-grey textarea {
+      background-color: #fcfcfd;
+      color: #0f172a;
+      border-color: #cbd5e1;
+    }
+
+    /* Warm Off-White Cards, Modals & Sticky Bars */
+    html.light-grey .bg-white {
+      background-color: #fafaf8;
+    }
+
+    html.light-grey .bg-white\/95 {
+      background-color: rgba(250, 250, 248, 0.94);
+    }
+
+    html.light-grey .bg-white\/85 {
+      background-color: rgba(250, 250, 248, 0.88);
+    }
+
+    html.light-grey .bg-white\/80 {
+      background-color: rgba(250, 250, 248, 0.82);
+    }
+
+    /* Light Grey-White Nested Surfaces & Pills */
+    html.light-grey .bg-stone-50 {
+      background-color: #f1f3f6;
+    }
+
+    html.light-grey .bg-stone-50\/70 {
+      background-color: rgba(241, 243, 246, 0.75);
+    }
+
+    html.light-grey .bg-stone-50\/50 {
+      background-color: rgba(241, 243, 246, 0.55);
+    }
+
+    html.light-grey .bg-stone-100 {
+      background-color: #e6e9ef;
+    }
+
+    html.light-grey .bg-stone-200 {
+      background-color: #dce1e8;
+    }
+
+    html.light-grey .border-stone-100,
+    html.light-grey .divide-stone-100 > :not([hidden]) ~ :not([hidden]) {
+      border-color: #e5e9ef;
+    }
+
+    html.light-grey .border-stone-200,
+    html.light-grey .border-stone-200\/80,
+    html.light-grey .divide-stone-200 > :not([hidden]) ~ :not([hidden]) {
+      border-color: #d5dbe3;
+    }
+
+    html.light-grey .border-stone-300,
+    html.light-grey .border-stone-300\/80 {
+      border-color: #cbd5e1;
+    }
+
+    /* Login Card Top Banner in Soft Light Grey */
+    html.light-grey main > div.bg-slate-900 {
+      background-color: #e9edf3;
+      color: #0f172a;
+      border-color: #d4dae3;
+    }
+
+    html.light-grey main > div.bg-slate-900 .text-slate-200 {
+      color: #475569;
+    }
+
+    /* Desktop Sidebar in Light Grey with Off-White Active Pill */
+    html.light-grey aside.bg-slate-900 {
+      background-color: #e4e8ee;
+      color: #1e293b;
+      border-right: 1px solid #cbd5e1;
+    }
+
+    html.light-grey aside .border-slate-800,
+    html.light-grey aside .border-slate-700 {
+      border-color: #cbd5e1;
+    }
+
+    html.light-grey aside .text-white,
+    html.light-grey aside .text-stone-100 {
+      color: #0f172a;
+    }
+
+    html.light-grey aside .text-slate-200,
+    html.light-grey aside .text-slate-300 {
+      color: #475569;
+    }
+
+    html.light-grey aside .hover\:text-white:hover {
+      color: #0f172a;
+    }
+
+    html.light-grey aside .hover\:text-red-300:hover {
+      color: #dc2626;
+    }
+
+    html.light-grey aside nav button.bg-slate-800 {
+      background-color: #fafaf8;
+      color: #0f172a;
+      border-color: #cbd5e1;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+
+    html.light-grey aside nav button:not(.bg-slate-800):hover,
+    html.light-grey aside .hover\:bg-slate-800\/60:hover {
+      background-color: #d8dee7;
+      color: #0f172a;
+    }
+
+    html.light-grey aside .bg-slate-950\/40 {
+      background-color: #dce1e8;
+    }
+
+    html.light-grey aside button.bg-slate-800,
+    html.light-grey aside .bg-slate-800\/90 {
+      background-color: #fafaf8;
+      color: #1e293b;
+      border-color: #cbd5e1;
+    }
+
+    html.light-grey aside button.bg-slate-800:hover,
+    html.light-grey aside .bg-slate-800\/90:hover {
+      background-color: #ffffff;
+    }
+
+    /* Assistant Dialog Top Header in Light Grey */
+    html.light-grey #assistant-root section > div.bg-slate-900 {
+      background-color: #e6eaef;
+      color: #0f172a;
+      border-bottom: 1px solid #d1d5db;
+    }
+
+    html.light-grey #assistant-root section > div.bg-slate-900 .text-slate-300 {
+      color: #475569;
+    }
+
+    html.light-grey #assistant-root section > div.bg-slate-900 .text-amber-300 {
+      color: #d97706;
+    }
+
+    html.light-grey #assistant-root section > div.bg-slate-900 button:hover {
+      background-color: #d7dde6;
+      color: #0f172a;
+    }
+
+    /* Refined Charcoal-Slate Action Buttons & Active Badges (Soft, Readable) */
+    html.light-grey button.bg-slate-800,
+    html.light-grey button.bg-slate-900,
+    html.light-grey a.bg-slate-800,
+    html.light-grey a.bg-slate-900,
+    html.light-grey .role-pill.bg-slate-800,
+    html.light-grey #assistant-messages-scroll .bg-slate-800,
+    html.light-grey #assistant-messages-scroll span.bg-slate-900,
+    html.light-grey .rounded-full.bg-slate-900 {
+      background-color: #334155;
       border-color: #334155;
+      color: #ffffff;
     }
 
-    html.dark input::placeholder,
-    html.dark textarea::placeholder {
-      color: #64748b;
-    }
-
-    html.dark option {
-      background-color: #0f172a;
-      color: #f1f5f9;
-    }
-
-    html.dark .bg-white {
-      background-color: #111827;
-    }
-
-    html.dark .bg-white\/95 {
-      background-color: rgba(15, 23, 42, 0.94);
-    }
-
-    html.dark .bg-white\/85 {
-      background-color: rgba(15, 23, 42, 0.88);
-    }
-
-    html.dark .bg-white\/80 {
-      background-color: rgba(15, 23, 42, 0.82);
-    }
-
-    html.dark .bg-stone-50 {
-      background-color: #162033;
-    }
-
-    html.dark .bg-stone-50\/70 {
-      background-color: rgba(22, 32, 51, 0.72);
-    }
-
-    html.dark .bg-stone-50\/50 {
-      background-color: rgba(22, 32, 51, 0.55);
-    }
-
-    html.dark .bg-stone-100 {
+    html.light-grey button.bg-slate-800:hover,
+    html.light-grey button.bg-slate-900:hover,
+    html.light-grey a.bg-slate-800:hover,
+    html.light-grey a.bg-slate-900:hover,
+    html.light-grey button.rounded-full.bg-slate-900:hover {
       background-color: #1e293b;
-    }
-
-    html.dark .bg-stone-200 {
-      background-color: #283548;
-    }
-
-    html.dark .bg-slate-900 {
-      background-color: #0b1120;
-    }
-
-    html.dark .bg-slate-900\/50,
-    html.dark .bg-slate-900\/40 {
-      background-color: rgba(2, 6, 23, 0.74);
-    }
-
-    html.dark .bg-slate-950\/40 {
-      background-color: rgba(5, 9, 18, 0.78);
-    }
-
-    html.dark aside.bg-slate-900 {
-      background-color: #0b1120;
-      border-right: 1px solid #1e293b;
-    }
-
-    html.dark pre.bg-slate-900 {
-      background-color: #050912;
-      border: 1px solid #1e293b;
-    }
-
-    html.dark button.bg-white,
-    html.dark a.bg-white {
-      background-color: #1e293b;
-      border-color: #334155;
-      color: #f1f5f9;
-    }
-
-    html.dark button.bg-white:hover,
-    html.dark a.bg-white:hover {
-      background-color: #293548;
-    }
-
-    html.dark button.bg-slate-800,
-    html.dark button.bg-slate-900,
-    html.dark a.bg-slate-800,
-    html.dark a.bg-slate-900,
-    html.dark .role-pill.bg-slate-800,
-    html.dark #assistant-messages-scroll .bg-slate-800,
-    html.dark #assistant-messages-scroll span.bg-slate-900 {
-      background-color: #2563eb;
-      border-color: #3b82f6;
       color: #ffffff;
     }
 
-    html.dark button.bg-slate-800:hover,
-    html.dark button.bg-slate-900:hover,
-    html.dark a.bg-slate-800:hover,
-    html.dark a.bg-slate-900:hover {
-      background-color: #1d4ed8;
-      color: #ffffff;
-    }
-
-    html.dark aside nav button.bg-slate-800 {
-      background-color: rgba(37, 99, 235, 0.2);
-      border-color: rgba(59, 130, 246, 0.45);
-      color: #93c5fd;
-    }
-
-    html.dark aside nav button.bg-slate-800:hover {
-      background-color: rgba(37, 99, 235, 0.28);
-      color: #ffffff;
-    }
-
-    html.dark aside button.bg-slate-800,
-    html.dark aside .bg-slate-800\/90 {
-      background-color: #172033;
-      border-color: #334155;
-      color: #e2e8f0;
-    }
-
-    html.dark aside button.bg-slate-800:hover,
-    html.dark aside .bg-slate-800\/90:hover {
-      background-color: #263349;
-      color: #ffffff;
-    }
-
-    html.dark #cookie-consent-root aside button.bg-slate-800 {
-      background-color: #1e293b;
+    /* Cookie banner keeps crisp contrast */
+    html.light-grey #cookie-consent-root aside.bg-slate-900 {
+      background-color: #334155;
       border-color: #475569;
-      color: #f1f5f9;
     }
 
-    html.dark #cookie-consent-root aside button.bg-slate-800:hover {
-      background-color: #334155;
-    }
-
-    html.dark #cookie-consent-root aside button.bg-white {
-      background-color: #2563eb;
-      border-color: #3b82f6;
+    html.light-grey #cookie-consent-root aside button.bg-slate-800 {
+      background-color: #475569;
+      border-color: #64748b;
       color: #ffffff;
     }
 
-    html.dark #cookie-consent-root aside button.bg-white:hover {
-      background-color: #1d4ed8;
-    }
-
-    html.dark .rounded-full.bg-slate-900 {
-      background-color: #2563eb;
-      color: #ffffff;
-    }
-
-    html.dark .hover\:bg-stone-50:hover,
-    html.dark .hover\:bg-stone-50\/70:hover {
-      background-color: rgba(30, 41, 59, 0.72);
-    }
-
-    html.dark .hover\:bg-stone-100:hover,
-    html.dark .hover\:bg-slate-100:hover {
-      background-color: #263349;
-    }
-
-    html.dark .hover\:bg-stone-200:hover,
-    html.dark .hover\:bg-stone-200\/60:hover {
-      background-color: #334155;
-    }
-
-    html.dark .hover\:bg-slate-800:hover {
-      background-color: #2563eb;
-    }
-
-    html.dark .hover\:bg-slate-800\/60:hover {
-      background-color: rgba(30, 41, 59, 0.78);
-    }
-
-    html.dark .border-stone-100,
-    html.dark .divide-stone-100 > :not([hidden]) ~ :not([hidden]) {
-      border-color: #1e293b;
-    }
-
-    html.dark .border-stone-200,
-    html.dark .border-stone-200\/80,
-    html.dark .divide-stone-200 > :not([hidden]) ~ :not([hidden]) {
-      border-color: #233044;
-    }
-
-    html.dark .border-stone-300,
-    html.dark .border-stone-300\/80 {
-      border-color: #334155;
-    }
-
-    html.dark .border-slate-800 {
-      border-color: #1e293b;
-    }
-
-    html.dark .text-slate-900 {
-      color: #f8fafc;
-    }
-
-    html.dark .text-slate-800 {
-      color: #e2e8f0;
-    }
-
-    html.dark .text-slate-700 {
-      color: #cbd5e1;
-    }
-
-    html.dark .text-slate-600 {
-      color: #94a3b8;
-    }
-
-    html.dark .text-slate-500 {
-      color: #94a3b8;
-    }
-
-    html.dark .text-slate-400 {
-      color: #64748b;
-    }
-
-    html.dark .hover\:text-slate-900:hover {
-      color: #ffffff;
-    }
-
-    html.dark .bg-emerald-50 {
-      background-color: rgba(16, 185, 129, 0.14);
-    }
-
-    html.dark .bg-emerald-100,
-    html.dark .hover\:bg-emerald-100:hover {
-      background-color: rgba(16, 185, 129, 0.24);
-    }
-
-    html.dark .border-emerald-200,
-    html.dark .border-emerald-300 {
-      border-color: rgba(52, 211, 153, 0.38);
-    }
-
-    html.dark .text-emerald-700,
-    html.dark .text-emerald-800,
-    html.dark .text-emerald-900 {
-      color: #6ee7b7;
-    }
-
-    html.dark .bg-red-50,
-    html.dark .hover\:bg-red-50:hover {
-      background-color: rgba(239, 68, 68, 0.15);
-    }
-
-    html.dark .bg-red-100,
-    html.dark .hover\:bg-red-100:hover {
-      background-color: rgba(239, 68, 68, 0.25);
-    }
-
-    html.dark .border-red-200,
-    html.dark .border-red-300,
-    html.dark .hover\:border-red-200:hover {
-      border-color: rgba(248, 113, 113, 0.38);
-    }
-
-    html.dark .text-red-700,
-    html.dark .text-red-800,
-    html.dark .text-red-900,
-    html.dark .hover\:text-red-700:hover {
-      color: #fca5a5;
-    }
-
-    html.dark .bg-amber-50 {
-      background-color: rgba(245, 158, 11, 0.14);
-    }
-
-    html.dark .bg-amber-100,
-    html.dark .hover\:bg-amber-100:hover {
-      background-color: rgba(245, 158, 11, 0.24);
-    }
-
-    html.dark .border-amber-200,
-    html.dark .border-amber-300 {
-      border-color: rgba(251, 191, 36, 0.38);
-    }
-
-    html.dark .text-amber-700,
-    html.dark .text-amber-800,
-    html.dark .text-amber-900,
-    html.dark .text-amber-950 {
-      color: #fcd34d;
-    }
-
-    html.dark .bg-amber-900,
-    html.dark .bg-amber-800 {
-      background-color: #b45309;
-      color: #ffffff;
-    }
-
-    html.dark .hover\:bg-amber-950:hover,
-    html.dark .hover\:bg-amber-900:hover {
-      background-color: #92400e;
-    }
-
-    html.dark .bg-orange-50 {
-      background-color: rgba(249, 115, 22, 0.15);
-    }
-
-    html.dark .border-orange-200 {
-      border-color: rgba(251, 146, 60, 0.38);
-    }
-
-    html.dark .text-orange-700 {
-      color: #fdba74;
-    }
-
-    html.dark .text-white {
-      color: #ffffff;
-    }
-
-    html.dark .focus\:ring-slate-800:focus,
-    html.dark .focus\:ring-slate-900:focus {
-      --tw-ring-color: #3b82f6;
-      --tw-ring-offset-color: #090d16;
+    html.light-grey #cookie-consent-root aside button.bg-white {
+      background-color: #fafaf8;
+      color: #0f172a;
     }
   </style>
 </head>
 
-<body class="bg-stone-100 text-slate-800 antialiased selection:bg-blue-600 selection:text-white overflow-x-hidden">
+<body class="bg-stone-100 text-slate-800 antialiased selection:bg-slate-700 selection:text-white overflow-x-hidden">
 
   <!-- Root App Container -->
   <div id="app" class="min-h-screen flex flex-col">
     <div
-      style="min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif;color:#cbd5e1;background:#090d16;">
+      style="min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,sans-serif;color:#334155;background:#e5e8ed;">
       <div style="text-align:center;padding:24px;">
-        <div style="font-size:16px;font-weight:700;color:#f8fafc;">EduPulse College ERP</div>
-        <div style="font-size:13px;color:#94a3b8;margin-top:6px;">Loading Smart Attendance Portal...</div>
+        <div style="font-size:16px;font-weight:700;color:#0f172a;">EduPulse College ERP</div>
+        <div style="font-size:13px;color:#475569;margin-top:6px;">Loading Smart Attendance Portal...</div>
       </div>
     </div>
   </div>
@@ -3662,8 +3528,8 @@ function doGet(e) {
               labels: ['Regular (>75–100%)', 'Low Defaulter (>50–75%)', 'High Defaulter (>25–50%)', 'Critical Defaulter (0–25%)'],
               datasets: [{
                 data: [counts.regular, counts.low, counts.high, counts.critical],
-                backgroundColor: ['#10b981', '#f59e0b', '#f97316', '#ef4444'],
-                borderColor: '#111827',
+                backgroundColor: ['#059669', '#d97706', '#ea580c', '#dc2626'],
+                borderColor: '#fafaf8',
                 borderWidth: 2
               }]
             },
@@ -3672,8 +3538,7 @@ function doGet(e) {
               maintainAspectRatio: false,
               cutout: '64%',
               plugins: {
-                legend: { position: 'bottom', labels: { color: '#cbd5e1', boxWidth: 12, padding: 14, font: { size: 11 } } },
-                tooltip: { backgroundColor: '#0b1120', borderColor: '#334155', borderWidth: 1 }
+                legend: { position: 'bottom', labels: { color: '#334155', boxWidth: 12, padding: 14, font: { size: 11 } } }
               }
             }
           });
@@ -3709,12 +3574,12 @@ function doGet(e) {
               responsive: true,
               maintainAspectRatio: false,
               scales: {
-                y: { beginAtZero: true, max: 100, ticks: { color: '#94a3b8', callback: v => v + '%' }, grid: { color: '#1e293b' } },
-                x: { grid: { display: false }, ticks: { color: '#cbd5e1', font: { size: 11 } } }
+                y: { beginAtZero: true, max: 100, ticks: { color: '#475569', callback: v => v + '%' }, grid: { color: '#e2e8f0' } },
+                x: { grid: { display: false }, ticks: { color: '#334155', font: { size: 11 } } }
               },
               plugins: {
                 legend: { display: false },
-                tooltip: { backgroundColor: '#0b1120', borderColor: '#334155', borderWidth: 1, callbacks: { label: ctx => `${ctx.parsed.y}% Attendance` } }
+                tooltip: { callbacks: { label: ctx => `${ctx.parsed.y}% Attendance` } }
               }
             }
           });
@@ -7992,11 +7857,11 @@ function doGet(e) {
           const app = document.getElementById('app');
           if (app) {
             app.innerHTML = `
-              <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#090d16;font-family:system-ui,sans-serif;">
-                <div style="max-width:440px;background:#111827;border:1px solid #1e293b;border-radius:12px;padding:20px;">
-                  <div style="font-weight:700;color:#fca5a5;font-size:15px;">Startup Error</div>
-                  <p style="font-size:13px;color:#cbd5e1;margin:8px 0 14px;">An unexpected startup error occurred while loading local data.</p>
-                  <button onclick="localStorage.clear();location.reload();" style="background:#2563eb;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;">Reset Local Cache &amp; Reload</button>
+              <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#e5e8ed;font-family:system-ui,sans-serif;">
+                <div style="max-width:440px;background:#fafaf8;border:1px solid #d5dbe3;border-radius:12px;padding:20px;">
+                  <div style="font-weight:700;color:#b91c1c;font-size:15px;">Startup Error</div>
+                  <p style="font-size:13px;color:#475569;margin:8px 0 14px;">An unexpected startup error occurred while loading local data.</p>
+                  <button onclick="localStorage.clear();location.reload();" style="background:#334155;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;cursor:pointer;">Reset Local Cache &amp; Reload</button>
                 </div>
               </div>`;
           }
