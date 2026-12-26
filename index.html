@@ -846,6 +846,150 @@
         );
       }
 
+      function getFacultyInitials(name) {
+        const parts = String(name || 'Faculty').trim().split(/\s+/).filter(Boolean);
+        const meaningful = parts.filter(p => !/^(prof|dr|mr|mrs|ms)\.?$/i.test(p));
+        const src = meaningful.length ? meaningful : parts;
+        if (!src.length) return 'F';
+        if (src.length === 1) return src[0].slice(0, 2).toUpperCase();
+        return (src[0][0] + src[src.length - 1][0]).toUpperCase();
+      }
+
+      function getCurrentFacultyRecord() {
+        if (!state.session || state.session.role !== 'faculty') return null;
+        const uid = String(state.session.userId || '').trim();
+        const uEmail = String(state.session.email || '').trim().toLowerCase();
+        const matched =
+          state.faculty.find(f => uid && String(f.id || '').trim() === uid) ||
+          (uEmail ? state.faculty.find(f => String(f.email || '').trim().toLowerCase() === uEmail) : null);
+        const subjects = normalizeFacultySubjects(
+          matched?.subjects?.length ? matched.subjects : state.session.subjects
+        );
+        return {
+          id: String(matched?.id || uid || 'FACULTY').trim(),
+          name: String(matched?.name || state.session.name || 'Faculty Member').trim() || 'Faculty Member',
+          email: String(matched?.email || state.session.email || '').trim().toLowerCase(),
+          department: String(matched?.department || state.session.department || 'BSc IT').trim() || 'BSc IT',
+          subjects
+        };
+      }
+
+      function getFacultyEffectiveSubjects(fac, scopedLectures = []) {
+        const merged = [];
+        const seen = new Set();
+        const pushSub = (s) => {
+          const clean = String(s || '').trim();
+          if (!clean) return;
+          const k = clean.toLowerCase();
+          if (seen.has(k)) return;
+          seen.add(k);
+          merged.push(clean);
+        };
+        normalizeFacultySubjects(fac?.subjects).forEach(pushSub);
+        (scopedLectures || []).forEach(l => pushSub(l?.subject));
+        return merged;
+      }
+
+      function openFacultyProfileModal() {
+        const fac = getCurrentFacultyRecord();
+        if (!fac) return;
+        const scopedLectures = state.timetable
+          .filter(l => isLectureOwnedByCurrentFaculty(l))
+          .sort((a, b) => safeCmp(a.date, b.date) || safeCmp(a.startTime, b.startTime));
+        const recordedIds = getRecordedLectureIds();
+        const recordedCount = scopedLectures.filter(l => recordedIds.has(l.id)).length;
+        const pendingCount = Math.max(0, scopedLectures.length - recordedCount);
+        const subjects = getFacultyEffectiveSubjects(fac, scopedLectures);
+        const rooms = Array.from(new Set(scopedLectures.map(l => String(l.classroom || '').trim()).filter(Boolean)));
+        const initials = getFacultyInitials(fac.name);
+
+        const now = new Date();
+        const localToday = [
+          now.getFullYear(),
+          String(now.getMonth() + 1).padStart(2, '0'),
+          String(now.getDate()).padStart(2, '0')
+        ].join('-');
+        const nextLec = scopedLectures.find(l => String(l.date || '').trim() >= localToday) || scopedLectures[0] || null;
+
+        openModal({
+          title: 'Faculty Profile',
+          subtitle: 'Account identity, assigned subjects & schedule overview',
+          maxWidth: 'max-w-lg',
+          bodyHtml: `
+            <div class="space-y-4">
+              <div class="flex items-center gap-3.5 p-3.5 rounded-xl bg-stone-50 border border-stone-200">
+                <div class="w-12 h-12 rounded-full bg-slate-900 text-white font-bold text-base flex items-center justify-center shrink-0">
+                  ${esc(initials)}
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <h4 class="text-base font-bold text-slate-900 truncate">${esc(fac.name)}</h4>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Active Faculty</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5 mt-1 text-xs text-slate-600">
+                    <span class="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-white border border-stone-300 text-slate-800">${esc(fac.id)}</span>
+                    <span>• ${esc(fac.department)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div class="p-3 rounded-lg bg-white border border-stone-200">
+                  <div class="text-[11px] text-slate-500">Registered Email</div>
+                  <div class="font-semibold text-slate-900 mt-0.5 break-all">${esc(fac.email || 'Not configured')}</div>
+                </div>
+                <div class="p-3 rounded-lg bg-white border border-stone-200">
+                  <div class="text-[11px] text-slate-500">Department</div>
+                  <div class="font-semibold text-slate-900 mt-0.5">${esc(fac.department)}</div>
+                </div>
+              </div>
+
+              <div class="p-3 rounded-xl bg-white border border-stone-200 space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-semibold text-slate-800">Assigned Subjects</span>
+                  <span class="text-[11px] text-slate-500">${subjects.length} subject${subjects.length === 1 ? '' : 's'}</span>
+                </div>
+                ${subjects.length ? `
+                  <div class="flex flex-wrap gap-1.5">
+                    ${subjects.map(sub => `<span class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-stone-100 text-slate-800 border border-stone-200">${esc(sub)}</span>`).join('')}
+                  </div>
+                ` : `<p class="text-xs text-slate-500">No subjects assigned yet. Ask Admin to update your Faculty record.</p>`}
+              </div>
+
+              <div class="grid grid-cols-2 gap-2.5 text-xs">
+                <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
+                  <div class="text-[11px] text-slate-500">My Scheduled Lectures</div>
+                  <div class="text-lg font-bold text-slate-900 mt-0.5">${scopedLectures.length}</div>
+                  <div class="text-[11px] text-slate-500">${recordedCount} recorded • ${pendingCount} pending</div>
+                </div>
+                <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
+                  <div class="text-[11px] text-slate-500">Assigned Classrooms</div>
+                  <div class="font-semibold text-slate-900 mt-1 leading-snug">${rooms.length ? esc(rooms.join(', ')) : 'No rooms assigned yet'}</div>
+                </div>
+              </div>
+
+              ${nextLec ? `
+                <div class="p-3 rounded-lg bg-slate-900 text-white text-xs flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-300">Next / Scheduled Lecture</div>
+                    <div class="font-semibold truncate mt-0.5">${esc(nextLec.subject)} • Room: ${esc(nextLec.classroom || 'TBA')}</div>
+                    <div class="text-[11px] text-slate-300 mt-0.5">${esc(nextLec.date)} (${esc(nextLec.startTime)}–${esc(nextLec.endTime)}) • ${esc(nextLec.year)}</div>
+                  </div>
+                </div>
+              ` : ''}
+
+              <p class="text-[11px] text-slate-500">Faculty name, subjects, and password are managed by the College Administrator.</p>
+            </div>
+          `,
+          footerHtml: `
+            <button type="button" onclick="window.closeModal(); window.switchTab('timetable');" class="px-3 py-1.5 text-xs font-medium bg-white hover:bg-stone-100 text-slate-700 border border-stone-300 rounded-lg">Timetable</button>
+            <button type="button" onclick="window.closeModal(); window.switchTab('take_attendance');" class="px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">Take Attendance</button>
+            <button type="button" onclick="window.closeModal()" class="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900">Close</button>
+          `
+        });
+      }
+      window.openFacultyProfileModal = openFacultyProfileModal;
+
       function computeStudentMetrics(student, options = {}) {
         const { weekKey = 'All', subjectFilter = 'All', facultyOnly = false } = options;
         const lectureMap = new Map(state.timetable.map(l => [l.id, l]));
@@ -956,6 +1100,7 @@
           if (node) node.remove();
         }, 4200);
       }
+      window.showToast = showToast;
 
       function openModal({ title, subtitle = '', bodyHtml, footerHtml = '', maxWidth = 'max-w-xl' }) {
         const modal = document.getElementById('modal-container');
@@ -1266,7 +1411,12 @@
               })));
               saveCollection('faculty');
               if (state.session?.role === 'faculty' && state.faculty.length > 0) {
-                const me = state.faculty[0];
+                const curId = String(state.session.userId || '').trim();
+                const curEmail = String(state.session.email || '').trim().toLowerCase();
+                const me =
+                  state.faculty.find(f => curId && String(f.id || '').trim() === curId) ||
+                  (curEmail ? state.faculty.find(f => String(f.email || '').trim().toLowerCase() === curEmail) : null) ||
+                  state.faculty[0];
                 state.session.userId = me.id;
                 state.session.name = me.name;
                 state.session.email = me.email;
@@ -4742,9 +4892,11 @@ function doGet(e) {
 
       function renderOverviewDashboard() {
         const isFaculty = state.session?.role === 'faculty';
+        const fac = isFaculty ? getCurrentFacultyRecord() : null;
         const visibleTimetable = isFaculty
           ? state.timetable.filter(l => isLectureOwnedByCurrentFaculty(l))
           : state.timetable;
+        const facSubjects = fac ? getFacultyEffectiveSubjects(fac, visibleTimetable) : [];
         const visibleIds = new Set(visibleTimetable.map(l => l.id));
         const recordedIds = getRecordedLectureIds();
         const totalStudents = state.students.length;
@@ -4781,14 +4933,37 @@ function doGet(e) {
               </div>
             </div>
           ` : `
-            <div class="bg-white border border-stone-200 rounded-xl p-3 sm:p-4 flex items-center justify-between gap-2.5">
-              <div class="min-w-0">
-                <div class="text-xs font-semibold text-slate-900 truncate">${esc(state.session?.name || 'Faculty')} <span class="font-mono text-[10px] font-medium text-slate-500">(${esc(state.session?.userId || '')})</span></div>
-                <div class="text-[11px] text-slate-500 truncate mt-0.5">${Array.isArray(state.session?.subjects) && state.session.subjects.length ? esc(state.session.subjects.join(', ')) : 'Your assigned lectures only'}</div>
+            <!-- Compact Faculty Profile Card -->
+            <div class="bg-white border border-stone-200 rounded-xl p-3 sm:p-4 shadow-xs space-y-2.5">
+              <div class="flex items-start sm:items-center justify-between gap-2.5">
+                <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <button type="button" onclick="window.openFacultyProfileModal()" title="View Faculty Profile"
+                    class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm flex items-center justify-center shrink-0 transition">
+                    ${esc(getFacultyInitials(fac.name))}
+                  </button>
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <span class="text-sm sm:text-base font-bold text-slate-900 truncate">${esc(fac.name)}</span>
+                      <span class="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200 text-slate-700">${esc(fac.id)}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-500 truncate mt-0.5">${esc(fac.department)}${fac.email ? ' • ' + esc(fac.email) : ''}</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="window.openFacultyProfileModal()" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] sm:text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-200 rounded-lg">
+                    <i data-lucide="user-check" class="w-3.5 h-3.5"></i><span>Profile</span>
+                  </button>
+                  <button type="button" onclick="window.switchTab('take_attendance')" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
+                    <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i><span>Attend.</span>
+                  </button>
+                </div>
               </div>
-              <button type="button" onclick="window.switchTab('take_attendance')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] sm:text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg shrink-0">
-                <i data-lucide="clipboard-check" class="w-3.5 h-3.5"></i> Attend.
-              </button>
+              ${facSubjects.length ? `
+                <div class="flex flex-wrap items-center gap-1 pt-2 border-t border-stone-100">
+                  <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mr-1">Subjects:</span>
+                  ${facSubjects.map(sub => `<span class="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-medium bg-stone-100 text-slate-700 border border-stone-200">${esc(sub)}</span>`).join('')}
+                </div>
+              ` : ''}
             </div>
           `}
 
@@ -6247,8 +6422,13 @@ function doGet(e) {
 
             <div class="p-4 border-t border-slate-800 bg-slate-950/40">
               <div class="text-xs font-semibold text-white truncate">${esc(state.session.name)}</div>
-              <div class="text-[11px] text-slate-300 truncate mt-0.5">${esc(state.session.department)}${state.session.year ? ' • ' + esc(state.session.year) : ''}</div>
-              <button onclick="window.logout()" class="mt-3 w-full min-h-[40px] flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-stone-100 transition">
+              <div class="text-[11px] text-slate-300 truncate mt-0.5">${role === 'faculty' ? `${esc(state.session.userId || '')} • ` : ''}${esc(state.session.department)}${state.session.year ? ' • ' + esc(state.session.year) : ''}</div>
+              ${role === 'faculty' ? `
+                <button type="button" onclick="window.openFacultyProfileModal()" class="mt-2.5 w-full min-h-[36px] flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-stone-100 border border-slate-700 transition">
+                  <i data-lucide="user-check" aria-hidden="true" class="w-3.5 h-3.5"></i> My Faculty Profile
+                </button>
+              ` : ''}
+              <button onclick="window.logout()" class="${role === 'faculty' ? 'mt-2' : 'mt-3'} w-full min-h-[40px] flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-stone-100 transition">
                 <i data-lucide="log-out" aria-hidden="true" class="w-3.5 h-3.5"></i> Sign Out
               </button>
               <div class="mt-2.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px] text-slate-300">
@@ -6262,7 +6442,7 @@ function doGet(e) {
 
           <!-- Main Content Area -->
           <div class="flex-1 flex flex-col min-w-0">
-            <header class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-stone-200 px-3.5 sm:px-6 py-3 flex items-center justify-between gap-2">
+            <header class="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-stone-200 px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
                 ${!useMobileBottomBar ? `
                   <button type="button" aria-label="Open navigation menu" onclick="window.toggleMobileSidebar(true)" class="lg:hidden p-2 rounded-lg border border-stone-300 text-slate-700 hover:bg-stone-100">
@@ -6273,12 +6453,24 @@ function doGet(e) {
                 `}
                 <div class="min-w-0">
                   <h1 class="text-sm sm:text-lg font-bold text-slate-900 truncate">${esc(activeTitle)}</h1>
-                  ${useMobileBottomBar ? `<div class="lg:hidden text-[11px] text-slate-500 truncate">${esc(state.session.name)}</div>` : ''}
+                  ${useMobileBottomBar ? (role === 'faculty' ? `
+                    <button type="button" onclick="window.openFacultyProfileModal()" class="lg:hidden inline-flex items-center gap-1 text-[11px] text-slate-600 hover:text-slate-900 truncate max-w-full">
+                      <span class="truncate font-medium">${esc(state.session.name)}</span>
+                      <span class="text-slate-400">• Profile ›</span>
+                    </button>
+                  ` : `<div class="lg:hidden text-[11px] text-slate-500 truncate">${esc(state.session.name)}</div>`) : ''}
                 </div>
               </div>
 
-              <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+              <div class="flex items-center gap-1 sm:gap-2 shrink-0">
                 <div id="header-sync-badge"></div>
+                ${role === 'faculty' ? `
+                  <button type="button" onclick="window.openFacultyProfileModal()" title="View My Faculty Profile" aria-label="View My Faculty Profile"
+                    class="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-100 text-slate-800 text-xs font-medium">
+                    <span class="w-4 h-4 rounded-full bg-slate-900 text-white text-[9px] font-bold flex items-center justify-center shrink-0">${esc(getFacultyInitials(state.session.name))}</span>
+                    <span class="hidden sm:inline">Profile</span>
+                  </button>
+                ` : ''}
                 ${(role === 'admin' || role === 'faculty') ? `
                   <button type="button" onclick="window.toggleAssistant()" title="Open Smart ERP Assistant"
                     class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-medium shadow-xs">
@@ -7048,11 +7240,30 @@ function doGet(e) {
           return;
         }
 
+        // 8B. Faculty Profile Lookup ("mera profile", "my profile", "my subjects")
+        if (isFaculty && /(\b(profile|subjects?|who\s*am\s*i|mera\s*id|my\s*id|mera\s*naam)\b|प्रोफाइल)/i.test(query)) {
+          const fac = getCurrentFacultyRecord();
+          const facSubjects = getFacultyEffectiveSubjects(fac, scopedLectures);
+          pushReply({
+            title: 'My Faculty Profile',
+            badge: scopeLabel,
+            text: `${fac.name} (${fac.id}) • ${fac.department}${fac.email ? ' • ' + fac.email : ''}. Subjects: ${facSubjects.length ? facSubjects.join(', ') : 'None assigned yet'}.`,
+            metrics: [
+              { label: 'Faculty ID', value: fac.id },
+              { label: 'Department', value: fac.department },
+              { label: 'Subjects', value: String(facSubjects.length) },
+              { label: 'My Lectures', value: String(scopedLectures.length) }
+            ],
+            profileOpenBtn: true
+          });
+          return;
+        }
+
         // 9. Help / Fallback
         pushReply({
           title: 'Available Smart Commands',
           badge: scopeLabel,
-          text: 'Try: "Mera lecture kis room me hai", "Today status", "Kal ka timetable", "75% se kam wale bachche", "Below 50% TY", "Critical defaulters", "Defaulter sheet bana ke do", "Export full Excel", "Attendance CSV", or "Timetable CSV".'
+          text: 'Try: "Mera lecture kis room me hai", "Mera profile dikhao", "Today status", "Kal ka timetable", "75% se kam wale bachche", "Below 50% TY", "Critical defaulters", "Defaulter sheet bana ke do", "Export full Excel", "Attendance CSV", or "Timetable CSV".'
         });
       }
 
@@ -7178,7 +7389,7 @@ function doGet(e) {
                 </div>
               ` : ''}
 
-              ${(rows.length || msg.defaulterNav || msg.timetableNav) ? `
+              ${(rows.length || msg.defaulterNav || msg.timetableNav || msg.profileOpenBtn) ? `
                 <div class="flex flex-wrap gap-1.5 pt-1">
                   ${rows.length ? `
                     <button type="button" onclick="window.exportAssistantFilteredCSV(${idx})"
@@ -7196,6 +7407,12 @@ function doGet(e) {
                     <button type="button" onclick="window.openAssistantTimetableTab(${idx})"
                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-stone-100 hover:bg-stone-200 text-slate-800 border border-stone-300">
                       <i data-lucide="calendar-clock" class="w-3 h-3"></i> Open Timetable
+                    </button>
+                  ` : ''}
+                  ${msg.profileOpenBtn ? `
+                    <button type="button" onclick="window.toggleAssistant(false); window.openFacultyProfileModal();"
+                      class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 hover:bg-slate-900 text-white">
+                      <i data-lucide="user-check" class="w-3 h-3"></i> Open Full Profile
                     </button>
                   ` : ''}
                 </div>
