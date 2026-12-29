@@ -158,7 +158,7 @@
       // =========================================================================
       const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyq7z_QIZse4lDYV8_D-VyhxsVCrIpgyrN8ZyUsPV_aDuOlub0WKXA2Tcivs-AURiR09g/exec';
       const DEFAULT_GOOGLE_SHEET_URL = '';
-      const REQUIRED_APPS_SCRIPT_VERSION = 3;
+      const REQUIRED_APPS_SCRIPT_VERSION = 4;
 
       const YEARS = ['First Year', 'Second Year', 'Third Year'];
       const DEPARTMENTS = ['BSc IT', 'BSc CS', 'BCA', 'BCom'];
@@ -2393,7 +2393,7 @@ function doPost(e) {
         cache.put(rlKey, String(rlCount + 1), 60);
         return jsonResp({
           ok: false,
-          apiVersion: 3,
+          apiVersion: 4,
           error: role === 'faculty'
             ? 'Invalid faculty password, or your account has not been added by the College Administrator.'
             : 'Invalid credentials.'
@@ -2403,7 +2403,7 @@ function doPost(e) {
       cache.remove(rlKey);
       var token = Utilities.getUuid() + '-' + Utilities.getUuid();
       saveSessionToken(token, session);
-      return jsonResp({ ok: true, apiVersion: 3, token: token, user: session, session: session });
+      return jsonResp({ ok: true, apiVersion: 4, token: token, user: session, session: session });
     }
 
     // 2. Logout
@@ -2531,7 +2531,7 @@ function doPost(e) {
         var activeFacSync = findActiveFacultyInSheet(ss2, session.email, session.userId);
         if (!activeFacSync) {
           removeSessionToken(payload.token);
-          return jsonResp({ ok: false, apiVersion: 3, unauthorized: true, error: 'Access revoked: your faculty account is no longer in the Admin Faculty list.' });
+          return jsonResp({ ok: false, apiVersion: 4, unauthorized: true, error: 'Access revoked: your faculty account is no longer in the Admin Faculty list.' });
         }
         session.userId = activeFacSync.id;
         session.name = activeFacSync.name;
@@ -2580,15 +2580,45 @@ function doPost(e) {
         }
       }
 
-      // Timetable: ONLY Admin can modify Timetable sheet; Faculty cannot add or delete lectures
+      // Timetable: Admin updates full Timetable; Faculty can only add/update/delete their own pending/owned lectures
       var ttHeaders = ['ID', 'Subject Name', 'Faculty Name', 'Classroom', 'Department', 'Year', 'Lecture Date', 'Start Time', 'End Time', 'Duration (hrs)', 'Created By', 'Faculty ID'];
       var finalTimetable = [];
       if (session.role === 'admin') {
         finalTimetable = payload.timetable || [];
-        var ttRows = finalTimetable.map(function(l) {
+        var ttRowsAdmin = finalTimetable.map(function(l) {
           return [l.id, l.subject, l.facultyName, l.classroom, l.department, l.year, l.date, l.startTime, l.endTime, l.durationHours, l.createdBy || '', l.facultyId || ''];
         });
-        writeTable(ss2, 'Timetable', ttHeaders, ttRows);
+        writeTable(ss2, 'Timetable', ttHeaders, ttRowsAdmin);
+      } else if (session.role === 'faculty') {
+        var existingTt = readSheetObjects(ss2, 'Timetable', function(r) {
+          return { id: r[0], subject: r[1], facultyName: r[2], classroom: r[3], department: r[4], year: r[5], date: r[6], startTime: r[7], endTime: r[8], durationHours: Number(r[9]) || 1, createdBy: r[10] || '', facultyId: r[11] || '' };
+        });
+        var otherFacultyTt = existingTt.filter(function(l) {
+          return !isLectureOwnedByFacultyServer(l, session);
+        });
+        var ownTt = (payload.timetable || []).filter(function(l) {
+          return isLectureOwnedByFacultyServer(l, session);
+        }).map(function(l) {
+          return {
+            id: l.id,
+            subject: l.subject,
+            facultyName: session.name || l.facultyName,
+            classroom: l.classroom,
+            department: l.department,
+            year: l.year,
+            date: l.date,
+            startTime: l.startTime,
+            endTime: l.endTime,
+            durationHours: Number(l.durationHours) || 1,
+            createdBy: l.createdBy || session.name || '',
+            facultyId: session.userId || l.facultyId || ''
+          };
+        });
+        finalTimetable = ownTt.concat(otherFacultyTt);
+        var ttRowsFac = finalTimetable.map(function(l) {
+          return [l.id, l.subject, l.facultyName, l.classroom, l.department, l.year, l.date, l.startTime, l.endTime, l.durationHours, l.createdBy || '', l.facultyId || ''];
+        });
+        writeTable(ss2, 'Timetable', ttHeaders, ttRowsFac);
       } else {
         finalTimetable = readSheetObjects(ss2, 'Timetable', function(r) {
           return { id: r[0], subject: r[1], facultyName: r[2], classroom: r[3], department: r[4], year: r[5], date: r[6], startTime: r[7], endTime: r[8], durationHours: Number(r[9]) || 1, createdBy: r[10] || '', facultyId: r[11] || '' };
@@ -2644,7 +2674,7 @@ function doPost(e) {
       });
       writeTable(ss2, 'AuditLog', auditHeaders, audRows);
 
-      return jsonResp({ ok: true, apiVersion: 3, syncedAt: new Date().toISOString() });
+      return jsonResp({ ok: true, apiVersion: 4, syncedAt: new Date().toISOString() });
     } finally {
       lock.releaseLock();
     }
@@ -2767,7 +2797,7 @@ function doGet(e) {
       });
     }
 
-    return jsonResp({ ok: true, apiVersion: 3, students: students, faculty: faculty, timetable: timetable, attendance: attendance, auditLogs: auditLogs });
+    return jsonResp({ ok: true, apiVersion: 4, students: students, faculty: faculty, timetable: timetable, attendance: attendance, auditLogs: auditLogs });
   } catch (err) {
     Logger.log(err);
     return jsonResp({ ok: false, error: 'Failed to load data from server.' });
@@ -3247,7 +3277,7 @@ function doGet(e) {
             if (qEl) qEl.textContent = ch.question;
           }
           let errMsg = (data && data.error) || (rl.count >= MAX_LOGIN_ATTEMPTS ? 'Too many failed attempts. Locked for 1 minute.' : 'Invalid credentials.');
-          if (role === 'faculty' && Number(data?.apiVersion || 1) < REQUIRED_APPS_SCRIPT_VERSION) {
+          if (role === 'faculty' && Number(data?.apiVersion || 1) < 3) {
             errMsg = `Google Apps Script server is running an old version (v${Number(data?.apiVersion || 1)}). Admin must deploy the latest Code.gs New version in Google Sheets first.`;
           }
           showToast(errMsg, 'error');
@@ -4159,14 +4189,19 @@ function doGet(e) {
       }
 
       function openAddLectureModal(preselectFacultyId = null) {
-        if (state.session?.role !== 'admin') {
-          showToast('Only College Administrator can schedule or add lectures.', 'error');
+        const role = state.session?.role;
+        if (role !== 'admin' && role !== 'faculty') {
+          showToast('Only College Administrator or Faculty can schedule lectures.', 'error');
           return;
         }
-        const facultyList = Array.isArray(state.faculty) ? state.faculty : [];
-        const initialFac = (preselectFacultyId
-          ? facultyList.find(f => f.id === preselectFacultyId)
-          : facultyList[0]) || null;
+        const isFacultyRole = role === 'faculty';
+        const currentFac = isFacultyRole ? getCurrentFacultyRecord() : null;
+        const facultyList = isFacultyRole
+          ? [currentFac]
+          : (Array.isArray(state.faculty) ? state.faculty : []);
+        const initialFac = isFacultyRole
+          ? currentFac
+          : ((preselectFacultyId ? facultyList.find(f => f.id === preselectFacultyId) : facultyList[0]) || null);
         const defaultFaculty = initialFac ? initialFac.name : 'Faculty Member';
         const defaultDept = initialFac?.department || 'BSc IT';
         const initialSubjects = initialFac ? normalizeFacultySubjects(initialFac.subjects) : [];
@@ -4174,11 +4209,13 @@ function doGet(e) {
         const todayStr = new Date().toISOString().slice(0, 10);
 
         openModal({
-          title: 'Schedule New Lecture',
-          subtitle: 'Scheduled lectures immediately reflect for Admin, Faculty & Students',
+          title: isFacultyRole ? 'Schedule My Lecture' : 'Schedule New Lecture',
+          subtitle: isFacultyRole
+            ? 'Add your lecture, classroom & timing so students see your class schedule'
+            : 'Scheduled lectures immediately reflect for Admin, Faculty & Students',
           bodyHtml: `
           <form id="lecture-form" class="space-y-4" novalidate>
-            ${facultyList.length ? `
+            ${!isFacultyRole ? (facultyList.length ? `
               <div>
                 <label for="lf-faculty-select" class="block text-xs font-medium text-slate-700 mb-1">Assign Faculty (with Configured Subjects)</label>
                 <select id="lf-faculty-select" class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-slate-800">
@@ -4195,14 +4232,19 @@ function doGet(e) {
                 <span class="text-xs text-amber-800">No faculty added yet. Only faculty added by Admin can sign in &amp; mark attendance.</span>
                 <button type="button" onclick="window.closeModal(); window.switchTab('faculty'); window.openFacultyFormModal();" class="px-2.5 py-1 text-[11px] font-semibold bg-amber-800 hover:bg-amber-900 text-white rounded shrink-0 self-start sm:self-auto">+ Add Faculty First</button>
               </div>
+            `) : `
+              <div class="px-3 py-2 rounded-lg bg-stone-50 border border-stone-200 flex items-center justify-between text-xs">
+                <span class="text-slate-600">Scheduling for: <strong class="text-slate-900">${esc(currentFac.name)}</strong></span>
+                <span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white border border-stone-200 text-slate-700">${esc(currentFac.id)}</span>
+              </div>
             `}
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label for="lf-faculty" class="block text-xs font-medium text-slate-700 mb-1">Faculty Name *</label>
-                <input id="lf-faculty" type="text" required value="${esc(defaultFaculty)}"
+                <input id="lf-faculty" type="text" required value="${esc(defaultFaculty)}" ${isFacultyRole ? 'readonly' : ''}
                   aria-describedby="lf-faculty-error"
-                  class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                  class="w-full px-3 py-2 text-sm border border-stone-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-800 ${isFacultyRole ? 'bg-stone-100 text-slate-700 cursor-not-allowed' : ''}" />
                 <p id="lf-faculty-error" class="hidden text-xs text-red-700 mt-1" role="alert"></p>
               </div>
               <div>
@@ -4288,6 +4330,7 @@ function doGet(e) {
         document.getElementById('lecture-form')?.addEventListener('submit', e => e.preventDefault());
 
         const getActiveFaculty = () => {
+          if (isFacultyRole) return currentFac;
           const typed = String(facInputEl?.value || '').trim().toLowerCase();
           if (facSelectEl && facSelectEl.value !== '__custom__') {
             const byId = facultyList.find(f => f.id === facSelectEl.value);
@@ -4305,6 +4348,7 @@ function doGet(e) {
           const currentKey = currentSubj.toLowerCase();
 
           const showLinkToggle = Boolean(
+            !isFacultyRole &&
             activeFac &&
             currentSubj &&
             !facSubjects.some(s => s.toLowerCase() === currentKey)
@@ -4316,7 +4360,9 @@ function doGet(e) {
           }
 
           chipsWrapEl?.classList.remove('hidden');
-          if (activeFac && facSubjects.length) {
+          if (isFacultyRole && facSubjects.length) {
+            chipsLabelEl.textContent = 'Your Assigned Subjects (click to select):';
+          } else if (activeFac && facSubjects.length) {
             chipsLabelEl.textContent = `${activeFac.name}'s Assigned Subjects (click to select):`;
           } else if (activeFac) {
             chipsLabelEl.textContent = `${activeFac.name} has no assigned subjects yet — pick a configured subject or type above:`;
@@ -4386,6 +4432,7 @@ function doGet(e) {
         });
 
         facInputEl?.addEventListener('input', () => {
+          if (isFacultyRole) return;
           if (facSelectEl) {
             const typed = facInputEl.value.trim().toLowerCase();
             const match = facultyList.find(f => String(f.name || '').trim().toLowerCase() === typed);
@@ -4423,7 +4470,7 @@ function doGet(e) {
           clearFieldError('lf-room', 'lf-room-error');
 
           const subject = document.getElementById('lf-subject').value.trim();
-          const facultyName = document.getElementById('lf-faculty').value.trim();
+          const facultyName = isFacultyRole ? currentFac.name : document.getElementById('lf-faculty').value.trim();
           const classroom = document.getElementById('lf-room').value.trim();
           const department = document.getElementById('lf-dept').value;
           const year = document.getElementById('lf-year').value;
@@ -4455,7 +4502,7 @@ function doGet(e) {
           }
 
           const matchedFac = getActiveFaculty();
-          if (matchedFac && linkCheckboxEl?.checked) {
+          if (!isFacultyRole && matchedFac && linkCheckboxEl?.checked) {
             matchedFac.subjects = normalizeFacultySubjects([...(matchedFac.subjects || []), subject]);
             logAuditEvent('FACULTY_UPDATE', matchedFac.id, `Assigned subject "${subject}" to ${matchedFac.name}`);
           }
@@ -4464,7 +4511,7 @@ function doGet(e) {
           state.timetable.unshift({
             id: lecId,
             subject,
-            facultyId: matchedFac ? matchedFac.id : '',
+            facultyId: isFacultyRole ? currentFac.id : (matchedFac ? matchedFac.id : ''),
             facultyName,
             classroom,
             department,
@@ -4475,27 +4522,39 @@ function doGet(e) {
             durationHours,
             createdBy: state.session ? state.session.name : facultyName
           });
-          logAuditEvent('LECTURE_CREATE', lecId, `Scheduled ${subject} (${year}) on ${date}`);
+          logAuditEvent('LECTURE_CREATE', lecId, `Scheduled ${subject} (${year}) on ${date} in ${classroom}`);
 
           const syncProm = saveAllData(true);
           closeModal();
           render();
-          showToast(`Scheduled "${subject}" (${year}) on ${date}. Reflected across Admin & Student portals.`, 'success');
+          showToast(`Scheduled "${subject}" (${year}) in ${classroom} on ${date}.`, 'success');
           if (isAppsScriptConfigured() && state.session?.token) {
             syncProm.then(ok => {
-              if (!ok) showToast(`Lecture saved locally, but Google Sheets sync failed (${state.settings.lastSyncStatus}).`, 'warning');
+              if (!ok) {
+                showToast(`Lecture saved locally, but Google Sheets sync failed (${state.settings.lastSyncStatus}).`, 'warning');
+              } else if (isFacultyRole && state.settings.serverApiVersion !== null && state.settings.serverApiVersion < 4) {
+                showToast('Saved locally. Ask Admin to update Apps Script (Code.gs v4) so your scheduled lecture syncs to Google Sheets.', 'warning');
+              }
             });
           }
         };
       }
 
       function deleteLecture(lectureId) {
-        if (state.session?.role !== 'admin') {
-          showToast('Only College Administrator can delete scheduled lectures.', 'error');
-          return;
-        }
+        const role = state.session?.role;
         const lec = state.timetable.find(l => l.id === lectureId);
         if (!lec) return;
+        const isAlreadyRec = getRecordedLectureIds().has(lectureId);
+        const canFacDelete = role === 'faculty' && isLectureOwnedByCurrentFaculty(lec) && !isAlreadyRec;
+        if (role !== 'admin' && !canFacDelete) {
+          showToast(
+            role === 'faculty' && isAlreadyRec
+              ? 'Lectures with recorded attendance cannot be deleted by Faculty.'
+              : 'Permission denied: you can only delete your own pending scheduled lectures.',
+            'error'
+          );
+          return;
+        }
         openConfirmModal({
           title: 'Delete Scheduled Lecture',
           message: `Delete "${lec.subject}" on ${lec.date} (${lec.startTime}–${lec.endTime})? Associated attendance entries for this lecture will also be removed.`,
@@ -4981,7 +5040,10 @@ function doGet(e) {
                 <h3 class="text-xs sm:text-sm font-semibold text-slate-900 truncate">${isFaculty ? 'My Lectures &amp; Rooms' : 'Scheduled Lectures'}</h3>
                 <p class="text-[11px] text-slate-500 truncate">${isFaculty ? `Only lectures assigned to ${esc(state.session?.name || 'you')}` : 'Admin-scheduled lectures'}</p>
               </div>
-              <button onclick="window.switchTab('timetable')" class="text-[11px] sm:text-xs font-semibold text-slate-800 hover:underline shrink-0">${isFaculty ? 'All' : 'Manage'} &rarr;</button>
+              <div class="flex items-center gap-2 shrink-0">
+                ${isFaculty ? `<button type="button" onclick="window.openAddLectureModal()" class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg"><i data-lucide="plus" class="w-3 h-3"></i> Add Lecture</button>` : ''}
+                <button onclick="window.switchTab('timetable')" class="text-[11px] sm:text-xs font-semibold text-slate-800 hover:underline shrink-0">${isFaculty ? 'All' : 'Manage'} &rarr;</button>
+              </div>
             </div>
 
             <!-- Mobile Compact Card List (Zero Horizontal Scroll) -->
@@ -5614,8 +5676,11 @@ function doGet(e) {
               ` : ''}
             </div>
           ` : `
-            <div class="bg-white border border-stone-200 rounded-xl p-6 text-center text-slate-500 text-xs sm:text-sm">
-              No lectures assigned to your account (${esc(state.session?.name || 'Faculty')}) yet. Ask Admin to schedule lectures in the Timetable.
+            <div class="bg-white border border-stone-200 rounded-xl p-6 text-center text-slate-500 text-xs sm:text-sm space-y-3">
+              <div>No lectures scheduled for you (${esc(state.session?.name || 'Faculty')}) yet.</div>
+              <button type="button" onclick="window.openAddLectureModal()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Schedule My Lecture
+              </button>
             </div>
           `}
 
@@ -5858,7 +5923,11 @@ function doGet(e) {
                   <button onclick="window.openAddLectureModal()" class="col-span-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
                     <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Lecture
                   </button>
-                ` : ''}
+                ` : (isFaculty ? `
+                  <button onclick="window.openAddLectureModal()" class="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-slate-800 hover:bg-slate-900 text-white rounded-lg">
+                    <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Lecture
+                  </button>
+                ` : '')}
               ` : ''}
             </div>
           </div>
@@ -5884,6 +5953,7 @@ function doGet(e) {
                         <button onclick="window.jumpToTakeAttendance('${esc(l.id)}')" class="px-2.5 py-1 text-[11px] font-semibold rounded-lg ${isRec ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-800 text-white hover:bg-slate-900'}">
                           ${isRec ? 'Recorded' : 'Mark'}
                         </button>
+                        ${!isRec ? `<button onclick="window.deleteLecture('${esc(l.id)}')" class="px-2 py-1 text-[11px] font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg">Delete</button>` : ''}
                       ` : `
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-medium border ${isRec ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-stone-100 text-slate-600 border-stone-200'}">${isRec ? 'Recorded' : 'Pending'}</span>
                         <button onclick="window.deleteLecture('${esc(l.id)}')" class="px-2 py-1 text-[11px] font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg">Delete</button>
@@ -5897,7 +5967,7 @@ function doGet(e) {
                   </div>
                 </div>
               `;
-            }).join('') : `<div class="bg-white border border-stone-200 rounded-xl p-6 text-center text-xs text-slate-500">${isFaculty ? 'No lectures assigned to you yet. Ask Admin to schedule lectures under your Faculty ID/Name.' : 'No lectures scheduled for this filter.'}</div>`}
+            }).join('') : `<div class="bg-white border border-stone-200 rounded-xl p-6 text-center text-xs text-slate-500">${isFaculty ? 'No lectures scheduled for you yet. Tap "+ Add Lecture" above to schedule your class &amp; room.' : 'No lectures scheduled for this filter.'}</div>`}
           </div>
 
           <!-- Tablet / Desktop Table -->
@@ -5940,6 +6010,7 @@ function doGet(e) {
                                 <button onclick="window.jumpToTakeAttendance('${esc(l.id)}')" class="px-2.5 py-1 text-[11px] font-medium rounded ${isRec ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-800 text-white hover:bg-slate-900'}">
                                   ${isRec ? 'Recorded' : 'Mark'}
                                 </button>
+                                ${!isRec ? `<button onclick="window.deleteLecture('${esc(l.id)}')" class="px-2 py-1 text-[11px] font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded">Delete</button>` : ''}
                               ` : `
                                 <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border ${isRec ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-stone-100 text-slate-600 border-stone-200'}">
                                   ${isRec ? 'Recorded' : 'Pending'}
@@ -5951,7 +6022,7 @@ function doGet(e) {
                         </td>
                       </tr>
                     `;
-            }).join('') : `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">${isFaculty ? 'No lectures assigned to you yet. Ask Admin to schedule lectures under your Faculty ID/Name.' : 'No lectures scheduled for this filter.'}</td></tr>`}
+            }).join('') : `<tr><td colspan="8" class="px-4 py-8 text-center text-slate-500">${isFaculty ? 'No lectures scheduled for you yet. Click "+ Add Lecture" above to schedule your class &amp; room.' : 'No lectures scheduled for this filter.'}</td></tr>`}
                 </tbody>
               </table>
             </div>
